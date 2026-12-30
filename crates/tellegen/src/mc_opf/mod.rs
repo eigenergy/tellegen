@@ -7,10 +7,14 @@
 mod bases;
 #[cfg(test)]
 mod bases_tests;
+mod scaling;
+#[cfg(test)]
+mod scaling_tests;
 pub use bases::{
     calc_mc_opf_zone_table, McOpfAmpacityBases, McOpfPowerBaseRule, McOpfVoltageBaseRule,
     McOpfZone, McOpfZoneTable,
 };
+pub use scaling::{McOpfScaling, McOpfScalingZone};
 #[cfg(test)]
 mod acceptance_tests;
 #[cfg(test)]
@@ -81,6 +85,7 @@ use std::{
 /// Numerical choices, separate from the declared PowerIO problem.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct McOpfOptions {
     pub voltage_base_v: f64,
     pub power_base_va: f64,
@@ -94,6 +99,9 @@ pub struct McOpfOptions {
     /// Analyze original-scale multipliers, KKT residuals and conditional local
     /// marginal costs. Opt-in; the sparse active-rank audit has fill/work budgets.
     pub collect_duals: bool,
+    /// The coordinates the solver iterates in. The model, its acceptance
+    /// check and every result stay at the working bases above.
+    pub scaling: McOpfScaling,
 }
 impl Default for McOpfOptions {
     fn default() -> Self {
@@ -105,6 +113,7 @@ impl Default for McOpfOptions {
             objective_scale: 1.0,
             collect_profile: false,
             collect_duals: false,
+            scaling: McOpfScaling::Global,
         }
     }
 }
@@ -123,6 +132,7 @@ impl McOpfOptions {
         if self.max_iterations == 0 || self.max_iterations > i32::MAX as u32 {
             invalid.push(("max_iterations", "must be in 1..=i32::MAX"));
         }
+        invalid.extend(self.scaling.invalid());
         if invalid.is_empty() {
             return Ok(());
         }
@@ -279,6 +289,9 @@ pub struct McOpfResult {
     pub iterations: i32,
     pub fingerprint: String,
     pub profile: Option<McOpfProfile>,
+    /// The voltage and power base the scaling mode gave each galvanic zone.
+    /// Empty under `Global`, which has no zones.
+    pub scaling_zones: Vec<McOpfScalingZone>,
 }
 fn cancelled(cancel: Option<&AtomicBool>, stage: McOpfStage) -> Result<(), McOpfError> {
     if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -436,7 +449,13 @@ impl McRun {
         let tol = s.tolerance.unwrap_or(1e-9);
         let constr = s.constraint_tolerance.unwrap_or(1e-9);
         let acceptable = s.acceptable_tolerance.unwrap_or(1e-8);
-        format!("linear_solver feral\nhessian_approximation exact\nnlp_scaling_method none\nlinear_system_scaling none\nbound_relax_factor 0\ntol {tol:e}\nconstr_viol_tol {constr:e}\nacceptable_tol {acceptable:e}\nmax_iter {max_iter}\nobj_scaling_factor {}\nprint_level 0\n", options.objective_scale)
+        // User scaling reads the factors `optimize_model` hands the TNLP.
+        let scaling = if options.scaling == McOpfScaling::Global {
+            "none"
+        } else {
+            "user-scaling"
+        };
+        format!("linear_solver feral\nhessian_approximation exact\nnlp_scaling_method {scaling}\nlinear_system_scaling none\nbound_relax_factor 0\ntol {tol:e}\nconstr_viol_tol {constr:e}\nacceptable_tol {acceptable:e}\nmax_iter {max_iter}\nobj_scaling_factor {}\nprint_level 0\n", options.objective_scale)
     }
 }
 
@@ -491,10 +510,13 @@ struct Optimization {
     tnlp: Rc<RefCell<CancellableNlTnlp>>,
     app: IpoptApplication,
     status: ApplicationReturnStatus,
+    /// The zone bases the scaling mode resolved to; empty without zones.
+    scaling_zones: Vec<McOpfScalingZone>,
 }
 
 fn optimize_model(
     model: &model::Model,
+    network: &powerio::MulticonductorNetwork,
     options: &McOpfOptions,
     run: McRun,
     profile: &mut Option<McOpfProfile>,
@@ -503,6 +525,8 @@ fn optimize_model(
     let mut pounce_options = run.pounce_options(options);
     let control = run.control;
     cancelled(control.stop_flag().as_deref(), McOpfStage::Compilation)?;
+    let resolved = scaling::resolve(model, network, &options.scaling)
+        .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     if let Some(time) = control.remaining() {
         if time.is_zero() {
             return Err(stopped_error(StopReason::TimeLimit, 0, None));
@@ -515,6 +539,11 @@ fn optimize_model(
         })?,
         control,
     );
+    let mut scaling_zones = Vec::new();
+    if let Some(resolved) = resolved {
+        decorated = decorated.with_user_scaling(resolved.factors.columns, resolved.factors.rows);
+        scaling_zones = resolved.zones;
+    }
     if run.keep_stopped {
         // Tracking the point costs a gradient and a Jacobian evaluation per
         // iteration: only for a caller that receives stopped points.
@@ -542,7 +571,12 @@ fn optimize_model(
     record_stage(profile, stage, "solver_setup");
     let status = app.optimize_tnlp(Rc::clone(&tnlp) as Rc<RefCell<dyn TNLP>>);
     record_stage(profile, stage, "solve");
-    Ok(Optimization { tnlp, app, status })
+    Ok(Optimization {
+        tnlp,
+        app,
+        status,
+        scaling_zones,
+    })
 }
 
 fn converged(status: ApplicationReturnStatus) -> bool {
@@ -604,8 +638,37 @@ fn solve_prepared(
         ..options.clone()
     };
     let keep_stopped = run.keep_stopped;
-    let Optimization { tnlp, app, status } =
-        optimize_model(&model, &options, run, &mut profile, &mut stage)?;
+    let Optimization {
+        tnlp,
+        app,
+        status,
+        scaling_zones,
+    } = optimize_model(
+        &model,
+        instance.network(),
+        &options,
+        run,
+        &mut profile,
+        &mut stage,
+    )?;
+    for zone in scaling_zones.iter().filter(|zone| zone.weakly_based()) {
+        initial_diagnostics.push(McOpfDiagnostic {
+            code: "MC_OPF.SCALING_WEAK_ZONE_BASE".into(),
+            severity: powerio::DiagnosticSeverity::Warning,
+            message: format!(
+                "the zone of bus {} ({} buses) has no rated line or switch; its power base of {} VA comes from {} and may not fit its currents. The model and its acceptance check do not depend on it",
+                zone.buses[0],
+                zone.buses.len(),
+                zone.power_base_va,
+                if zone.power_rule == Some(McOpfPowerBaseRule::TransformerRating) {
+                    "a transformer rating"
+                } else {
+                    "the fallback base"
+                }
+            ),
+            target: None,
+        });
+    }
     let t = tnlp.borrow();
     let iterations = t.total_iterations();
     // POUNCE may converge on the last permitted iteration.
@@ -719,6 +782,7 @@ fn solve_prepared(
         },
         fingerprint,
         profile,
+        scaling_zones,
     };
     if let Some(reason) = stop {
         let stopped = McOpfStopped {

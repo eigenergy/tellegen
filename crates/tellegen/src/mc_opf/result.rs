@@ -7,10 +7,12 @@ use sha2::{Digest, Sha256};
 pub const MC_OPF_RESULT_EXTENSION: &str = "org.eigenergy.tellegen.mc_opf";
 
 /// The report version written for a new result.
-const REPORT_VERSION: u32 = 10;
+const REPORT_VERSION: u32 = 11;
 /// The last version without the residual references. A result read from such a
 /// report has none to write, so it is saved in this version again.
 const LAST_VERSION_WITHOUT_REFERENCES: u32 = 9;
+/// The first version with the solver coordinates and their zones.
+const FIRST_VERSION_WITH_SCALING: u32 = 11;
 /// The residual fields a report carries from version 10 on.
 const PHYSICAL_RESIDUALS: [&str; 5] = [
     "reference_voltage_v",
@@ -116,6 +118,8 @@ struct Report {
     iterations: i32,
     fingerprint: String,
     profile: Option<McOpfProfile>,
+    #[serde(default)]
+    scaling_zones: Vec<McOpfScalingZone>,
 }
 
 pub(super) fn fingerprint(prep: &McAcOpfPreparation) -> Result<String, McOpfError> {
@@ -165,6 +169,7 @@ impl McOpfResult {
             iterations: self.iterations,
             fingerprint: self.fingerprint.clone(),
             profile: self.profile.clone(),
+            scaling_zones: self.scaling_zones.clone(),
         }
     }
 
@@ -263,6 +268,7 @@ impl McOpfResult {
             iterations: report.iterations,
             fingerprint: report.fingerprint,
             profile: report.profile,
+            scaling_zones: report.scaling_zones,
         })
     }
 }
@@ -273,6 +279,13 @@ impl Report {
             || (self.version == 1 && self.duals.is_some())
         {
             return Err(invalid("unsupported MC OPF report version"));
+        }
+        if self.version < FIRST_VERSION_WITH_SCALING
+            && (self.options.scaling != McOpfScaling::Global || !self.scaling_zones.is_empty())
+        {
+            return Err(invalid(
+                "solver scaling in an MC OPF report before version 11",
+            ));
         }
         if self.version < 8
             && solution.instance().network().ibrs().iter().any(|inv| {

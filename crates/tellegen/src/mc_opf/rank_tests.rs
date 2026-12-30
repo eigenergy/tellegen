@@ -249,7 +249,7 @@ fn check_rank_report(network: MulticonductorNetwork, legacy_status: McOpfMargina
     let saved = r.to_module_json().unwrap();
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let current = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    assert_eq!(current["version"], json!(10));
+    assert_eq!(current["version"], json!(11));
     let old_sparse = duals::analyze_inner(
         &model,
         &d.primal,

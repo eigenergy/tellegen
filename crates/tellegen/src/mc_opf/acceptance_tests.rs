@@ -26,10 +26,14 @@ pub(super) fn reimport(
         .unwrap();
     McOpfResult::from_module_json(&crate::ir::serialize_module(&module).unwrap())
 }
-/// Make a report one that `version` could have written: before version 10 it
-/// had no physical residual fields.
+/// Make a report one that `version` could have written: before version 11 it
+/// had no solver scaling, and before version 10 no physical residual fields.
 pub(super) fn set_version(report: &mut serde_json::Value, version: u32) {
     report["version"] = json!(version);
+    if version < 11 {
+        report.as_object_mut().unwrap().remove("scaling_zones");
+        report["options"].as_object_mut().unwrap().remove("scaling");
+    }
     if version < 10 {
         let residuals = report["residuals"].as_object_mut().unwrap();
         for name in PHYSICAL_RESIDUALS {
@@ -37,7 +41,7 @@ pub(super) fn set_version(report: &mut serde_json::Value, version: u32) {
         }
     }
 }
-fn saved_version(saved: &str) -> serde_json::Value {
+pub(super) fn saved_version(saved: &str) -> serde_json::Value {
     crate::ir::deserialize_module(saved).unwrap().extensions()[MC_OPF_RESULT_EXTENSION]["version"]
         .clone()
 }
@@ -114,7 +118,7 @@ fn save_moved(r: &McOpfResult, moved: Moved, amperes: f64) -> String {
 fn saved_residuals_default_only_the_physical_fields() {
     let r = solve_options(tests::network(), Default::default());
     let saved = r.to_module_json().unwrap();
-    assert_eq!(saved_version(&saved), json!(10));
+    assert_eq!(saved_version(&saved), json!(11));
     let read = reimport(&saved, |report| set_version(report, 9)).unwrap();
     assert_eq!(read.residuals.reference_power_va, 0.);
     assert!(read.residuals.maximum() > 0.);
@@ -131,7 +135,7 @@ fn saved_residuals_default_only_the_physical_fields() {
         "relative_limit_violation",
         "objective_relative_error",
     ] {
-        for version in [9, 10] {
+        for version in [9, 10, 11] {
             let error = reimport(&saved, |report| {
                 set_version(report, version);
                 report["residuals"].as_object_mut().unwrap().remove(name);
@@ -167,7 +171,7 @@ fn a_current_report_needs_consistent_physical_residuals() {
     // An older version never wrote these fields.
     let error = reimport(&saved, |report| report["version"] = json!(9)).unwrap_err();
     assert!(error.message.contains("before version 10"));
-    let error = reimport(&saved, |report| report["version"] = json!(11)).unwrap_err();
+    let error = reimport(&saved, |report| report["version"] = json!(12)).unwrap_err();
     assert!(error.message.contains("unsupported"));
 }
 

@@ -648,7 +648,7 @@ fn current_reports_verify_old_maps_before_upgrading_transformer_claims() {
     let saved = r.to_module_json().unwrap();
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    assert_eq!(report["version"], json!(10));
+    assert_eq!(report["version"], json!(11));
     acceptance_tests::set_version(&mut report, 4);
     report["duals"] = serde_json::to_value(old).unwrap();
     module

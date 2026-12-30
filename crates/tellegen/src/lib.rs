@@ -69,12 +69,12 @@ pub use mc_opf::{
     McOpfOutputWeight, McOpfParameter, McOpfParameterDerivative, McOpfParameterDirection,
     McOpfParameterKind, McOpfParameterOwner, McOpfParameterUnit, McOpfPortResult,
     McOpfPowerBaseRule, McOpfProfile, McOpfRankDiagnostics, McOpfRankOutcome, McOpfResiduals,
-    McOpfResult, McOpfRowOmission, McOpfSensitivities, McOpfSensitivityDiagnostics,
-    McOpfSensitivityError, McOpfSensitivityErrorKind, McOpfSensitivityOutput, McOpfSession,
-    McOpfSessionOutcome, McOpfSessionResult, McOpfShuntResult, McOpfStage, McOpfStart,
-    McOpfStartUsed, McOpfStopped, McOpfTerminalId, McOpfTerminalVoltage, McOpfTransformerAxis,
-    McOpfTransformerResult, McOpfViolation, McOpfVoltageBaseRule, McOpfVoltagePart, McOpfZone,
-    McOpfZoneTable, MC_OPF_RESULT_EXTENSION,
+    McOpfResult, McOpfRowOmission, McOpfScaling, McOpfScalingZone, McOpfSensitivities,
+    McOpfSensitivityDiagnostics, McOpfSensitivityError, McOpfSensitivityErrorKind,
+    McOpfSensitivityOutput, McOpfSession, McOpfSessionOutcome, McOpfSessionResult,
+    McOpfShuntResult, McOpfStage, McOpfStart, McOpfStartUsed, McOpfStopped, McOpfTerminalId,
+    McOpfTerminalVoltage, McOpfTransformerAxis, McOpfTransformerResult, McOpfViolation,
+    McOpfVoltageBaseRule, McOpfVoltagePart, McOpfZone, McOpfZoneTable, MC_OPF_RESULT_EXTENSION,
 };
 pub mod control;
 mod model;
