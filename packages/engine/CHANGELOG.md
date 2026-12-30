@@ -1,5 +1,25 @@
 # @tellegen/engine
 
+## 0.12.2
+
+### Patch Changes
+
+- [#746](https://github.com/eigenergy/tellegen/pull/746) [`d01eb93`](https://github.com/eigenergy/tellegen/commit/d01eb9365f1f80a42fda81177f741a8f05953be7) Thanks [@frederikgeth](https://github.com/frederikgeth)! - AC OPF: a solve that needs more than 2 GiB of memory no longer fails when the worker passes its input or reads its result.
+
+- [#750](https://github.com/eigenergy/tellegen/pull/750) [`a83f37e`](https://github.com/eigenergy/tellegen/commit/a83f37e158ee73af497798bafd3e99c5a4276061) Thanks [@samtalki](https://github.com/samtalki)! - Refresh the Rust API source hash after fixing builds with only the multiconductor OPF feature enabled. The request and response types are unchanged.
+
+- [#714](https://github.com/eigenergy/tellegen/pull/714) [`0898b83`](https://github.com/eigenergy/tellegen/commit/0898b8394d46920c0e20997ca949d99044955944) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Experimental multiconductor OPF: `options.inner_refinement` (default `true`). Set it to `false` to skip the linear solver's own refinement of each back-solve, which can save time on large networks.
+
+- [#713](https://github.com/eigenergy/tellegen/pull/713) [`c031a3c`](https://github.com/eigenergy/tellegen/commit/c031a3ca252f9c92b5fd36549e417d22b215d15c) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Experimental multiconductor OPF: choose the solver's numerical coordinates (one base, per unit by voltage zone, or per unit by zone ampacity). The dispatch report lists the voltage and power base of each zone.
+
+- [#755](https://github.com/eigenergy/tellegen/pull/755) [`d530ad7`](https://github.com/eigenergy/tellegen/commit/d530ad742e36d66789c6ea46d52c3872414ad59e) Thanks [@samtalki](https://github.com/samtalki)! - Use PowerIO 0.12.9 to read and write cases. PowerIO IR documents now record version 0.12.9. Networks above 65,535 buses or terminals now assemble their sparse matrices in WebAssembly, where a 32-bit coordinate key used to overflow, and reading a large case keeps one copy of it fewer in memory.
+
+- [#749](https://github.com/eigenergy/tellegen/pull/749) [`9f1cecc`](https://github.com/eigenergy/tellegen/commit/9f1cecc5074f24884d3f7c327a3a0e6169c5c0ae) Thanks [@klamike](https://github.com/klamike)! - Add retained balanced module handles (`BalancedInput` / `BrowserBalancedInput`) and `ingestCaseRetained` so ingest, geo sidecars/layouts, and `createStudy` can operate directly on in-engine `PioModule` values without serializing and double-escaping large PowerIO IR strings across the WebAssembly boundary.
+
+- [#723](https://github.com/eigenergy/tellegen/pull/723) [`f543df5`](https://github.com/eigenergy/tellegen/commit/f543df596e601f65b9eb560345d00553d48228f5) Thanks [@frederikgeth](https://github.com/frederikgeth)! - AC OPF: `solver.threads` accepts 1 to 256, the threads of the linear solver where a host runs the solve natively. The result is the same at any count. Browser solves still use one thread.
+
+- [#728](https://github.com/eigenergy/tellegen/pull/728) [`50cb50e`](https://github.com/eigenergy/tellegen/commit/50cb50e7250a1a7335bffbe52fe5a2109769d379) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Water: the global gradient solver ends where rounding stops it instead of failing after its last iteration.
+
 ## 0.12.1
 
 ### Patch Changes

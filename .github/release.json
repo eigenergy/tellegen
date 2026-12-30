@@ -1,10 +1,10 @@
 {
   "artifacts": {
     "crates.io": [
-      "tellegen-0.9.1.crate"
+      "tellegen-0.10.0.crate"
     ],
     "github": [
-      "v0.9.1",
+      "v0.10.0",
       "tellegen_acopf_wasi.wasm",
       "ACOPF-SHA256SUMS.txt",
       "POUNCE-SOURCE.json",
@@ -17,30 +17,35 @@
       "WATER-SHA256SUMS.txt"
     ],
     "npm": [
-      "@tellegen/engine@0.12.1"
+      "@tellegen/engine@0.12.2",
+      "@tellegen/svelte@0.12.1"
     ],
     "pypi": [
-      "tellegen-0.9.1.tar.gz",
-      "tellegen-0.9.1-cp311-abi3-*linux*x86_64.whl",
-      "tellegen-0.9.1-cp311-abi3-*linux*aarch64.whl",
-      "tellegen-0.9.1-cp311-abi3-macosx_*_x86_64.whl",
-      "tellegen-0.9.1-cp311-abi3-macosx_*_arm64.whl",
-      "tellegen-0.9.1-cp311-abi3-win_amd64.whl"
+      "tellegen-0.10.0.tar.gz",
+      "tellegen-0.10.0-cp311-abi3-*linux*x86_64.whl",
+      "tellegen-0.10.0-cp311-abi3-*linux*aarch64.whl",
+      "tellegen-0.10.0-cp311-abi3-macosx_*_x86_64.whl",
+      "tellegen-0.10.0-cp311-abi3-macosx_*_arm64.whl",
+      "tellegen-0.10.0-cp311-abi3-win_amd64.whl"
     ]
   },
-  "base": "b8898f79b3b161203f4be62e3f7dc927c9eb7422",
-  "baseTree": "e80a23e2d47503aebb97b7957d3b288e8e5decc5",
+  "base": "81bc13910ec7237676d95d02ce4446501643d5bf",
+  "baseTree": "a95c4b964f4c4abed181d450fc0ecf78f1b9f402",
   "compatibility": "Review each affected changelog and the Rust API comparison before merging.",
   "recovery": "Verify source and archive digests first. Retry missing outputs only. Stop on conflicting bytes. See docs/src/release-receipts.md.",
-  "versionTreeBeforeManifest": "0c3eb8cc5e89a9987c33b367cca5486fcc14d446",
+  "versionTreeBeforeManifest": "64c1f1e15e26d240ee1700fd2c1e734aa2418cab",
   "versions": {
     "@tellegen/engine": {
+      "from": "0.12.1",
+      "to": "0.12.2"
+    },
+    "@tellegen/svelte": {
       "from": "0.12.0",
       "to": "0.12.1"
     },
     "tellegen": {
-      "from": "0.9.0",
-      "to": "0.9.1"
+      "from": "0.9.1",
+      "to": "0.10.0"
     }
   }
 }
