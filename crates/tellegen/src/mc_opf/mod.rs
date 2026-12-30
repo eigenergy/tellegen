@@ -16,6 +16,8 @@ pub use bases::{
 };
 pub use scaling::{McOpfScaling, McOpfScalingZone};
 #[cfg(test)]
+mod acceptance_tests;
+#[cfg(test)]
 mod control_parameter_tests;
 mod control_parameters;
 mod diagnostics;
@@ -87,6 +89,7 @@ use std::{
 /// Numerical choices, separate from the declared PowerIO problem.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct McOpfOptions {
     pub voltage_base_v: f64,
     pub power_base_va: f64,
@@ -104,9 +107,9 @@ pub struct McOpfOptions {
     /// check and every result stay at the working bases above.
     pub scaling: McOpfScaling,
     /// Let the linear solver refine every back-solve itself. The nonlinear
-    /// solver refines each step against the full system either way. Off is
-    /// faster on large networks and leaves the acceptance check unchanged; it
-    /// is not the default because a hard case can need more iterations.
+    /// solver refines each step against the full system either way. Off can
+    /// save time on large networks and leaves the acceptance check unchanged;
+    /// it is not the default because a hard case can need more iterations.
     pub inner_refinement: bool,
 }
 impl Default for McOpfOptions {
@@ -169,8 +172,10 @@ impl McOpfOptions {
 /// the apparent power the devices exchange (`reference_power_va`, generation
 /// and consumption counted once, at least one volt-ampere), and current
 /// balances against their ratio. A limit is relative to its own bound.
+///
+/// A report saved before version 10 has only the first six fields, in the
+/// working units of its solve; the other five read as zero.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
 pub struct McOpfResiduals {
     pub kcl_pu: f64,
     pub kvl_pu: f64,
@@ -178,16 +183,20 @@ pub struct McOpfResiduals {
     pub prescribed_power_pu: f64,
     pub relative_limit_violation: f64,
     pub objective_relative_error: f64,
-    /// The largest source voltage magnitude, volts. Zero in a report saved
-    /// before the reference was recorded.
+    /// The largest source voltage magnitude, volts.
+    #[serde(default)]
     pub reference_voltage_v: f64,
     /// The apparent power the devices exchange, volt-amperes.
+    #[serde(default)]
     pub reference_power_va: f64,
     /// The largest current balance residual, amperes.
+    #[serde(default)]
     pub kcl_a: f64,
     /// The largest voltage equation residual, volts.
+    #[serde(default)]
     pub kvl_v: f64,
     /// The largest power definition residual, volt-amperes.
+    #[serde(default)]
     pub power_link_va: f64,
 }
 impl McOpfResiduals {
@@ -529,11 +538,11 @@ fn optimize_model(
     profile: &mut Option<McOpfProfile>,
     stage: &mut Instant,
 ) -> Result<Optimization, McOpfError> {
-    let resolved = scaling::resolve(model, network, &options.scaling)
-        .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     let mut pounce_options = run.pounce_options(options);
     let control = run.control;
     cancelled(control.stop_flag().as_deref(), McOpfStage::Compilation)?;
+    let resolved = scaling::resolve(model, network, &options.scaling)
+        .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     if let Some(time) = control.remaining() {
         if time.is_zero() {
             return Err(stopped_error(StopReason::TimeLimit, 0, None));
@@ -731,7 +740,6 @@ fn solve_prepared(
         let pf_diagnostics = validate::check_power_factors(
             instance.network(),
             &checked.devices,
-            checked.residuals.reference_power_va,
             options.acceptance_tolerance,
         )
         .map_err(with_diagnostics)?;

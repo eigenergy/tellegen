@@ -186,9 +186,10 @@ fn the_deadline_reports_the_last_point_when_available() {
 
 #[test]
 fn cancellation_before_a_point_and_uncontrolled_limits_remain_errors() {
-    let options = McOpfOptions {
-        max_iterations: 2,
-        ..Default::default()
+    let options = {
+        let mut options = McOpfOptions::default();
+        options.max_iterations = 2;
+        options
     };
     let flag = Arc::new(AtomicBool::new(true));
     let control = SolveControl::new().with_stop(flag.clone());
@@ -240,10 +241,11 @@ fn a_loose_voltage_bound_solve_requires_explicit_physical_acceptance() {
     assert_eq!(error.kind, McOpfErrorKind::PhysicalValidationFailure);
     assert!(error.residuals.unwrap().maximum() > defaults.acceptance_tolerance);
 
-    let explicit = McOpfOptions {
-        acceptance_tolerance: 1e-3,
-        collect_duals: true,
-        ..defaults
+    let explicit = {
+        let mut options = defaults.clone();
+        options.acceptance_tolerance = 1e-3;
+        options.collect_duals = true;
+        options
     };
     let McOpfOutcome::Solved(result) = solve(&explicit).unwrap() else {
         panic!("expected the explicitly accepted point")
@@ -272,9 +274,10 @@ fn solver_tolerances_cannot_relax_physical_validation() {
     };
     assert!(result.iterations <= tight.iterations);
     assert!(result.residuals.maximum() <= result.options.acceptance_tolerance);
-    let strict = McOpfOptions {
-        acceptance_tolerance: 1e-30,
-        ..Default::default()
+    let strict = {
+        let mut options = McOpfOptions::default();
+        options.acceptance_tolerance = 1e-30;
+        options
     };
     let error =
         solve_mc_ac_opf_instance_controlled(instance(), &strict, SolveControl::new(), &loose)
@@ -284,10 +287,11 @@ fn solver_tolerances_cannot_relax_physical_validation() {
 
 #[test]
 fn a_session_records_overrides_and_preserves_its_defaults_and_warm_start() {
-    let defaults = McOpfOptions {
-        max_iterations: 1,
-        collect_duals: true,
-        ..Default::default()
+    let defaults = {
+        let mut options = McOpfOptions::default();
+        options.max_iterations = 1;
+        options.collect_duals = true;
+        options
     };
     let mut session = McOpfSession::new((*instance()).clone(), defaults.clone()).unwrap();
     let settings = SolverSettings {

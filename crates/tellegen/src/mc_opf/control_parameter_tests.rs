@@ -584,8 +584,8 @@ fn current_version_roundtrips_verify_legacy_maps_before_upgrading_profile_claims
     close(marginal(&read, &p), marginal(&r, &p));
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    assert_eq!(report["version"], json!(10));
-    report["version"] = json!(5);
+    assert_eq!(report["version"], json!(11));
+    acceptance_tests::set_version(&mut report, 5);
     report["duals"] = serde_json::to_value(old).unwrap();
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report.clone())
@@ -598,14 +598,14 @@ fn current_version_roundtrips_verify_legacy_maps_before_upgrading_profile_claims
         crate::ir::deserialize_module(&read.to_module_json().unwrap())
             .unwrap()
             .extensions()[MC_OPF_RESULT_EXTENSION]["version"],
-        json!(10)
+        json!(9)
     );
-    report["version"] = json!(9);
+    acceptance_tests::set_version(&mut report, 9);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report.clone())
         .unwrap();
     assert!(McOpfResult::from_module_json(&crate::ir::serialize_module(&module).unwrap()).is_err());
-    report["version"] = json!(5);
+    acceptance_tests::set_version(&mut report, 5);
     report["duals"]["constraints"][0]["multiplier"] = json!(987.);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report)
@@ -703,7 +703,7 @@ fn bounded_pf_retains_hard_q_limit_and_local_derivatives() {
     close(marginal(&restored, &parameter), expected);
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    report["version"] = json!(7);
+    acceptance_tests::set_version(&mut report, 7);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report)
         .unwrap();
@@ -753,13 +753,13 @@ fn original_pf_validation_detects_wrong_control_and_qualifies_tiny_dispatch() {
     for pf in [-0.8, 0.8] {
         let n = pf_network(single(), pf);
         assert!(
-            validate::check_power_factors(&n, &ledger(400., pf.signum() * 300.), 1000., 1e-6)
+            validate::check_power_factors(&n, &ledger(400., pf.signum() * 300.), 1e-6)
                 .unwrap()
                 .is_empty()
         );
         // A wrong preparation could enforce Q=0 with a tiny internal residual.
         // The original profile still demands |Q|=300 var at this dispatch.
-        let error = validate::check_power_factors(&n, &ledger(400., 0.), 1000., 1e-6).unwrap_err();
+        let error = validate::check_power_factors(&n, &ledger(400., 0.), 1e-6).unwrap_err();
         assert_eq!(error.kind, McOpfErrorKind::PhysicalValidationFailure);
     }
     for pf in [-1e-18, 1e-18] {
@@ -769,8 +769,7 @@ fn original_pf_validation_detects_wrong_control_and_qualifies_tiny_dispatch() {
             (1e-6, pf.signum() * 1000.),
             (0., 0.),
         ] {
-            let diagnostics =
-                validate::check_power_factors(&n, &ledger(p, q), 1000., 1e-6).unwrap();
+            let diagnostics = validate::check_power_factors(&n, &ledger(p, q), 1e-6).unwrap();
             assert_eq!(diagnostics.len(), 1);
             assert_eq!(
                 diagnostics[0].code,
@@ -815,4 +814,81 @@ fn tiny_pf_solve_reports_relative_accuracy_and_preserves_it_on_import() {
     assert!(error
         .message
         .contains("missing relative power-factor accuracy diagnostic"));
+}
+
+/// One ledger passes or fails alike at every working base on a current report.
+/// One saved before the reference was recorded is measured against its working
+/// base where that is larger, as when it was accepted.
+#[test]
+fn saved_power_factor_verdict_follows_the_rule_of_the_report_version() {
+    for power_base_va in [10., 1000., 1e5] {
+        for collect_duals in [false, true] {
+            let r = solve_options(
+                pf_network(single(), 0.8),
+                McOpfOptions {
+                    power_base_va,
+                    collect_duals,
+                    ..Default::default()
+                },
+            );
+            let saved = r.to_module_json().unwrap();
+            McOpfResult::from_module_json(&saved).unwrap();
+            if collect_duals {
+                assert!(r.duals.is_some());
+                continue;
+            }
+            let index = r
+                .devices
+                .iter()
+                .position(|d| d.kind == powerio_matrix::McOpfDeviceKind::Ibr)
+                .unwrap();
+            let reference = r.residuals.reference_power_va;
+            for legacy in [false, true] {
+                for mismatch in [5e-7, 2e-6] {
+                    let scale = if legacy {
+                        reference.max(power_base_va)
+                    } else {
+                        reference
+                    };
+                    let accepted = mismatch * reference < 1e-6 * scale;
+                    // Off the declared 0.6 P - 0.8 Q = 0 by a set fraction of
+                    // the reference power.
+                    let read = acceptance_tests::reimport(&saved, |report| {
+                        let mut devices = r.devices.clone();
+                        let [p, q] = &mut devices[index].coil_power_va[0];
+                        *q = (0.6 * *p + mismatch * reference) / 0.8;
+                        report["devices"] = serde_json::to_value(&devices).unwrap();
+                        // Declare the relative PF error too, so only the
+                        // power equation can refuse the report.
+                        let mut diagnostics = r.diagnostics.clone();
+                        diagnostics.push(McOpfDiagnostic {
+                            code: "MC_OPF.POWER_FACTOR_ACCURACY_UNQUALIFIED".into(),
+                            severity: powerio::DiagnosticSeverity::Warning,
+                            message: "test".into(),
+                            target: Some("inv".into()),
+                        });
+                        report["diagnostics"] = serde_json::to_value(&diagnostics).unwrap();
+                        let power = validate::calc_reference_power_va(&devices);
+                        let residuals = &mut report["residuals"];
+                        residuals["reference_power_va"] = json!(power);
+                        residuals["power_link_va"] = json!(r.residuals.power_link_pu * power);
+                        residuals["kcl_a"] =
+                            json!(r.residuals.kcl_pu * power / r.residuals.reference_voltage_v);
+                        if legacy {
+                            acceptance_tests::set_version(report, 9);
+                        }
+                    });
+                    let case = format!("{power_base_va} VA, legacy {legacy}, {mismatch}");
+                    match read {
+                        Ok(_) => assert!(accepted, "{case}: accepted"),
+                        Err(e) => assert!(
+                            !accepted && e.message.contains("validation failed"),
+                            "{case}: {}",
+                            e.message
+                        ),
+                    }
+                }
+            }
+        }
+    }
 }

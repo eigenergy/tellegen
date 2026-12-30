@@ -25,6 +25,9 @@ Use the public exports in the package root.
 
 - `browserWasmTransport`: object facade for the browser wasm transport.
 - `createBrowserWasmTransport()`: returns the browser wasm transport facade.
+- `BrowserWasmTransport`: the facade's type. It extends `EngineTransport` and
+  also accepts a retained `BrowserBalancedInput` wherever a balanced module is
+  expected.
 - `preloadEngine()`: initializes the wasm package.
 
 The package also exports its two large assets as files, so a host can preload
@@ -38,10 +41,11 @@ The facade has the same methods as the direct exports:
 - `classifyJson(bytes)`
 - `ingestJsonDrop(bytes)`
 - `ingestCase(bytes, format, layer?)`
+- `ingestCaseRetained(bytes, format, layer?)`
 - `parseDisplay(bytes)`
 - `capabilities()`
 - `solveModule(moduleJson, request)`
-- `createStudy(moduleJson, formulation)`
+- `createStudy(moduleInput, formulation, options?)`
 
 ## Contingency studies
 
@@ -203,6 +207,16 @@ Call `dispose()` to release the snapshot and worker permanently.
   top-level view and summary still describe the source. If the layer could
   not be applied, the original case is returned without `applied`. Use
   `applyGeo` separately for the placement error.
+- `ingestCaseRetained(bytes, format, layer?)` parses a balanced transmission
+  case and keeps the `PioModule` in WebAssembly memory as a
+  `BrowserBalancedInput` handle (`input`) instead of serializing `module_json`
+  across the worker boundary. Pass that handle directly to `applyGeo`,
+  `applyLayout`, `applyDisplayGeo`, `extractGeo`, and `createStudy`; call
+  `input.moduleJson()` only when you need the PowerIO IR text on demand, and
+  call `input.free()` when finished. When the layer applies, `input` and
+  `applied.input` are the same handle, and it holds the module with the layer
+  applied. `ingestCase` differs here: its top-level `module_json` stays the
+  original case.
 - `parseDisplay(bytes)`: parses PowerWorld display data for diagram overlays.
 
 `ingestJsonDrop` returns a discriminated `IngestedJsonDrop` union:
@@ -241,7 +255,16 @@ benchmark assumptions and persistence semantics.
   including failed starts. A perturbed success also gives its one-based
   `restart` number. Compact browser and server solutions retain this block.
   Older saved results may omit it.
-- `createStudy(moduleJson, formulation, options?)`: prepares a browser `Study` for repeated edits and calculates its starting operating point.
+- `createStudy(moduleInput, formulation, options?)`: prepares a browser `Study`
+  for repeated edits and calculates its starting operating point. Accepts
+  either PowerIO IR text (`string`) or a retained `BrowserBalancedInput` from
+  `ingestCaseRetained`. When `options.isolated` is `true`, a retained input
+  must be materialized via `moduleJson()` and sent to `study_new` in the
+  dedicated worker; if the expanded IR exceeds `MAX_ENGINE_INPUT_BYTES`
+  (128 MiB), construction fails the worker's input-size check even when the
+  original source file fit. Leave `isolated` unset (or `false`) for large
+  retained cases so the `Study` runs on the input's own host without
+  serializing IR text.
 - `Study` / `BrowserStudy`: browser handle with:
   - `currentSolution()`
   - `preview(deltas, rates?)`
@@ -525,7 +548,9 @@ The hosted demo also uses HTTP for bundled case metadata and native server fallb
 
 An HTTP transport can implement the same shape as `EngineTransport`: parse or
 fetch a PowerIO module, run the requested power flow or OPF on the server, keep a server-side
-study handle, and return the same generated TypeScript types.
+study handle, and return the same generated TypeScript types. Its balanced
+module methods take PowerIO IR text. Retained `BrowserBalancedInput` handles
+belong to the browser wasm transport only.
 
 That transport is optional for apps that need server sized cases, audit logs, or native deployment.
 

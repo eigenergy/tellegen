@@ -125,9 +125,10 @@ pub(crate) struct AcNetwork {
     #[cfg(feature = "conic")]
     pub vm_max: Vec<f64>,
     pub vm_set: Vec<f64>,
-    /// Slack buses, dense indices, one per island in order of each island's
-    /// first bus. Each holds its island's angle reference and absorbs its
-    /// island's power balance.
+    /// Slack buses, dense indices. The OPF models keep one per island, in
+    /// order of each island's first bus. The AC power flow models hold every
+    /// reference, so an island may have several: its first holds the island's
+    /// angle reference, and each absorbs the power balance at its own bus.
     pub slacks: Vec<usize>,
     /// Reference angle (radians) of each slack, in `slacks` order. The AC power
     /// flow holds each slack at its angle and reports the other angles of its
@@ -371,21 +372,24 @@ impl AcNetwork {
                 }
             }
         }
-        // The instance's reference specifications choose each island's slack. An
-        // island whose stated references the preparation could not use keeps the
-        // reference the model designated for it.
-        let designated = std::mem::take(&mut model.slacks);
-        let (stated, extra) = island_slacks(&model.branches, model.n, references.iter().copied());
-        let (slacks, _) = island_slacks(
-            &model.branches,
-            model.n,
-            stated.into_iter().chain(designated),
-        );
-        for &bus in &extra {
-            // A further reference in an island holds its stated magnitude when a
-            // generator there can supply the reactive power to do so.
-            model.pf_pv[bus] = model.gen_bus.contains(&bus);
+        // Every reference specification is a slack at its stated voltage and
+        // angle, several in one island included. The solve entry points refuse
+        // an energized island without one (`islands::require_island_references`).
+        let island =
+            calc_dense_island_labels(model.n, &model.branches.from_bus, &model.branches.to_bus);
+        let count = island.iter().max().map_or(0, |&last| last + 1);
+        let mut referenced = vec![false; count];
+        for &bus in &references {
+            referenced[island[bus]] = true;
         }
+        if let Some(bus) = (0..model.n).find(|&bus| !referenced[island[bus]]) {
+            return Err(format!(
+                "the AC power flow needs an in-service reference bus and a non-reference bus \
+                 in every energized island: the island of bus {} has no reference bus",
+                model.bus_ids[bus]
+            ));
+        }
+        let slacks = references;
         for &bus in &slacks {
             model.pf_pv[bus] = false;
         }
@@ -396,10 +400,7 @@ impl AcNetwork {
                     .iter()
                     .all(|id| slacks.iter().any(|&bus| model.bus_ids[bus] == *id))
         });
-        model
-            .diagnostics
-            .extend(extra_reference_diagnostic(&model.bus_ids, &extra));
-        // Each slack holds its stated reference angle; a designated one holds zero.
+        // Each slack holds its stated reference angle.
         model.va_slacks = slacks.iter().map(|&bus| stated_va[bus]).collect();
         model.slacks = slacks;
         model.apply_pf_q_limits(instance.network())?;
@@ -604,9 +605,45 @@ impl AcNetwork {
     pub fn from_network_pf(raw: &BalancedNetwork) -> Result<AcNetwork, String> {
         let energized = energize(raw, ReferencePolicy::GeneratorHosted);
         let mut model = Self::from_network_with(raw, HvdcLines::Reject)?;
+        model.hold_every_reference(energized.network(raw));
         model.apply_pf_q_limits(raw)?;
         model.attach_voltage_loads(energized.network(raw))?;
         Ok(model)
+    }
+
+    /// Hold every reference bus of the energized `network` as a slack, as the AC
+    /// power flow solves a case. The build keeps the first reference of each
+    /// island as its slack at angle zero and holds the others as PV buses; each
+    /// of those becomes a slack too, at its case angle measured from the first.
+    fn hold_every_reference(&mut self, network: &BalancedNetwork) {
+        let references: std::collections::HashSet<usize> = network
+            .buses()
+            .iter()
+            .filter(|bus| bus.kind == powerio::BusType::Ref)
+            .map(|bus| bus.id.0)
+            .collect();
+        let island =
+            calc_dense_island_labels(self.n, &self.branches.from_bus, &self.branches.to_bus);
+        let mut first = vec![None; island.iter().max().map_or(0, |&last| last + 1)];
+        for (&slack, &va) in self.slacks.iter().zip(&self.va_slacks) {
+            first[island[slack]] = Some((slack, va));
+        }
+        let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
+        for bus in 0..self.n {
+            if self.bus_source_rows[bus].is_none()
+                || self.slacks.contains(&bus)
+                || !references.contains(&self.bus_ids[bus])
+            {
+                continue;
+            }
+            let (slack, va) = first[island[bus]].unwrap_or((bus, 0.0));
+            self.pf_pv[bus] = false;
+            self.slacks.push(bus);
+            self.va_slacks
+                .push(va + finite(self.va_case[bus]) - finite(self.va_case[slack]));
+        }
+        self.diagnostics
+            .retain(|d| d.code != "island_extra_reference");
     }
 
     /// Only regulating units can supply a PV bus's variable reactive output.
@@ -1106,12 +1143,12 @@ mod tests {
         for line in &mut net.branches_mut()[1..] {
             line.in_service = false;
         }
-        let split = model(net.clone()).unwrap();
-        assert_eq!(split.bus_ids, [3]);
-        assert!(split
-            .diagnostics
-            .iter()
-            .any(|d| d.code == "island_deenergized" && d.unserved_mw == Some(90.0)));
+        // Bus 3's island is energized but its specifications state no reference.
+        let split = model(net.clone()).map(|_| ()).unwrap_err();
+        assert!(
+            split.ends_with("the island of bus 3 has no reference bus"),
+            "{split}"
+        );
         net.generators_mut()[1].in_service = false;
         assert!(model(net).is_err());
     }

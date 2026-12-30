@@ -65,6 +65,40 @@ describe("engine errors carry a code", () => {
     expect(errorCode(input)).toBe("invalid_input");
   });
 
+  it("names an AC power flow island without an in-service reference", () => {
+    // Bus 1 is the reference, but its unit is out of service; bus 3's unit
+    // keeps the island energized.
+    const text = `function mpc = no_reference
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3 0  0  0 0 1 1 0 230 1 1.1 0.9;
+ 2 1 60 10 0 0 1 1 0 230 1 1.1 0.9;
+ 3 2 0  0  0 0 1 1 0 230 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 0  0 300 -300 1 100 0 250 0 0 0 0 0 0 0 0 0 0 0 0;
+ 3 20 0 300 -300 1 100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
+];
+mpc.branch = [
+ 1 2 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+];
+`;
+    const module = (
+      JSON.parse(ingest_case(new TextEncoder().encode(text), "matpower")) as {
+        module_json: string;
+      }
+    ).module_json;
+    const error = thrown(() =>
+      solve_module(module, '{"formulation":"acpf"}'),
+    );
+    expect(errorCode(error)).toBe("island_reference");
+    expect((error as Error).message).toMatch(
+      /the island of buses 1, 2, 3 has no in-service reference bus: reference bus 1 has no in-service generator$/,
+    );
+  });
+
   it("refuses a sensitivity request on the DC power flow", () => {
     const request = JSON.stringify({
       formulation: "dcpf",

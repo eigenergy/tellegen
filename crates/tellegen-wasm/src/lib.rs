@@ -1136,6 +1136,43 @@ impl Study {
             .map_err(jserr)
     }
 
+    /// Build a study directly from a retained [`BalancedInput`] without
+    /// serializing or deserializing PowerIO IR text across the wasm boundary.
+    pub fn from_input(
+        input: &BalancedInput,
+        formulation: &str,
+        options_json: Option<String>,
+    ) -> Result<Study, JsValue> {
+        install_panic_hook();
+        if let Some(options) = &options_json {
+            ensure_input_text(options)?;
+        }
+        let problem = parse_problem(formulation)?;
+        let options = options_json
+            .as_deref()
+            .map(serde_json::from_str::<tellegen::StudyOptions>)
+            .transpose()
+            .map_err(jserr)?
+            .unwrap_or_default();
+        tellegen::Study::from_dynamic_module_with_options(input.0.clone(), problem, options)
+            .map(Study)
+            .map_err(jserr)
+    }
+
+    /// Build a study directly from a retained [`BalancedInput`] with validated
+    /// common settings, avoiding a PowerIO IR JSON round-trip.
+    pub fn from_input_with_settings(
+        input: &BalancedInput,
+        request: &str,
+    ) -> Result<Study, JsValue> {
+        install_panic_hook();
+        ensure_input_text(request)?;
+        let request = serde_json::from_str(request).map_err(jserr)?;
+        tellegen::Study::from_dynamic_module_with_settings(input.0.clone(), &request)
+            .map(Study)
+            .map_err(jserr)
+    }
+
     /// Apply `edits_json` (a `NetworkEdit[]`) at the committed point and exact-re-solve,
     /// attaching the `sensitivities_json` cells (a `SensRequest[]`, or empty/blank for
     /// none) in the same solve. Advances the committed point. Returns
@@ -1561,6 +1598,158 @@ pub fn ingest_case_with_geo(
     ingest_case(bytes, format)
 }
 
+fn mark_input_retained(mut payload: serde_json::Value) -> Result<serde_json::Value, String> {
+    payload
+        .as_object_mut()
+        .ok_or("balanced ingest payload is not an object")?
+        .insert("input_retained".to_owned(), serde_json::Value::Bool(true));
+    Ok(payload)
+}
+
+/// [`ingest_case_with_geo`] that keeps the parsed balanced module inside the
+/// engine as a [`BalancedInput`] instead of serializing and double-escaping
+/// PowerIO IR text into `module_json`. This avoids V8 string length limits and
+/// repeated JSON round-trips on large transmission grids.
+#[wasm_bindgen]
+pub fn ingest_case_retained(
+    bytes: &[u8],
+    format: &str,
+    layer: Option<String>,
+) -> Result<RetainedBalancedIngest, JsValue> {
+    ensure_input_bytes(bytes)?;
+    if let Some(layer) = &layer {
+        ensure_input_text(layer)?;
+    }
+    install_panic_hook();
+    let (source, module) = ingest_case_parts(bytes, format).map_err(jserr)?;
+    if let Some(layer_text) = layer {
+        if let Ok(parsed_layer) = geo::parse_layer(&layer_text) {
+            if let Ok((applied, updated)) =
+                geo::apply_balanced_geo_parts(module.clone(), &parsed_layer)
+            {
+                let source =
+                    mark_input_retained(with_module_metadata(source, &module)).map_err(jserr)?;
+                let applied = mark_input_retained(applied).map_err(jserr)?;
+                let payload = serde_json::to_string(&[source, applied]).map_err(jserr)?;
+                return Ok(RetainedBalancedIngest {
+                    payload,
+                    input: Some(BalancedInput::retain(updated)),
+                });
+            }
+        }
+    }
+    let payload = mark_input_retained(with_module_metadata(source, &module)).map_err(jserr)?;
+    Ok(RetainedBalancedIngest {
+        payload: serde_json::to_string(&payload).map_err(jserr)?,
+        input: Some(BalancedInput::retain(module)),
+    })
+}
+
+/// A parsed balanced transmission module kept in the engine, so geo updates
+/// and [`Study`] builds run directly on the in-memory module without crossing
+/// the wasm boundary as PowerIO IR text. The IR text is built lazily via
+/// [`BalancedInput::module_json`] only when saving or exporting.
+#[wasm_bindgen]
+pub struct BalancedInput(powerio::PioModule<PioValue>);
+
+impl BalancedInput {
+    fn retain(module: powerio::PioModule<PioValue>) -> Self {
+        BalancedInput(module.sever_source())
+    }
+}
+
+#[wasm_bindgen]
+impl BalancedInput {
+    /// Read a stored PowerIO IR document holding a viewable balanced value.
+    #[wasm_bindgen(constructor)]
+    pub fn new(module_json: &str) -> Result<BalancedInput, JsValue> {
+        ensure_input_text(module_json)?;
+        install_panic_hook();
+        let module = deserialize_module(module_json).map_err(jserr)?;
+        geo::module_network(&module).map_err(jserr)?;
+        Ok(BalancedInput(module))
+    }
+
+    /// The module as PowerIO IR text, built on demand for saving or exporting.
+    pub fn module_json(&self) -> Result<String, JsValue> {
+        install_panic_hook();
+        serialize_module(&self.0).map_err(jserr)
+    }
+
+    /// Extract the case's coordinates as a canonical `.geo.json` document.
+    pub fn extract_geo(&self) -> Result<String, JsValue> {
+        install_panic_hook();
+        geo::extract_geo_module(&self.0).map_err(jserr)
+    }
+
+    /// Apply a parsed `.geo.json` layer directly to this module and return a
+    /// new retained [`BalancedInput`] with the refreshed view and report.
+    pub fn apply_geo(&self, layer_geojson: &str) -> Result<RetainedBalancedIngest, JsValue> {
+        ensure_input_text(layer_geojson)?;
+        install_panic_hook();
+        let layer = geo::parse_layer(layer_geojson).map_err(jserr)?;
+        let (value, updated) =
+            geo::apply_balanced_geo_parts(self.0.clone(), &layer).map_err(jserr)?;
+        let payload = mark_input_retained(value).map_err(jserr)?;
+        Ok(RetainedBalancedIngest {
+            payload: serde_json::to_string(&payload).map_err(jserr)?,
+            input: Some(BalancedInput::retain(updated)),
+        })
+    }
+
+    /// Stamp a computed layout directly onto this module and return a new
+    /// retained [`BalancedInput`] with the refreshed view and `.geo.json` layer.
+    pub fn apply_layout(
+        &self,
+        coords_json: &str,
+        kind: &str,
+    ) -> Result<RetainedBalancedIngest, JsValue> {
+        ensure_input_text(coords_json)?;
+        install_panic_hook();
+        let (value, updated) =
+            geo::apply_layout_parts(self.0.clone(), coords_json, kind).map_err(jserr)?;
+        let payload = mark_input_retained(value).map_err(jserr)?;
+        Ok(RetainedBalancedIngest {
+            payload: serde_json::to_string(&payload).map_err(jserr)?,
+            input: Some(BalancedInput::retain(updated)),
+        })
+    }
+
+    /// Apply PowerWorld `.pwd` display positions directly to this module and
+    /// return a new retained [`BalancedInput`].
+    pub fn apply_display_geo(&self, bytes: &[u8]) -> Result<RetainedBalancedIngest, JsValue> {
+        ensure_input_bytes(bytes)?;
+        install_panic_hook();
+        let (value, updated) =
+            geo::apply_display_geo_parts(self.0.clone(), bytes).map_err(jserr)?;
+        let payload = mark_input_retained(value).map_err(jserr)?;
+        Ok(RetainedBalancedIngest {
+            payload: serde_json::to_string(&payload).map_err(jserr)?,
+            input: Some(BalancedInput::retain(updated)),
+        })
+    }
+}
+
+/// A balanced ingest/geo payload with the parsed module kept beside it.
+#[wasm_bindgen]
+pub struct RetainedBalancedIngest {
+    payload: String,
+    input: Option<BalancedInput>,
+}
+
+#[wasm_bindgen]
+impl RetainedBalancedIngest {
+    /// The drop-panel payload JSON, without `module_json`.
+    pub fn take_payload(&mut self) -> String {
+        std::mem::take(&mut self.payload)
+    }
+
+    /// The retained balanced module.
+    pub fn take_input(&mut self) -> Option<BalancedInput> {
+        self.input.take()
+    }
+}
+
 fn ingest_case_value(bytes: &[u8], format: &str) -> Result<serde_json::Value, String> {
     let (payload, module) = ingest_case_parts(bytes, format)?;
     with_module_json(payload, module)
@@ -1949,6 +2138,7 @@ pub(crate) fn ingest_value(
         warnings,
         view,
         module_json: None,
+        input_retained: None,
         formulation: None,
         coords_method: None,
         layer: None,
@@ -3085,6 +3275,108 @@ mpc.gencost = [
 
         #[cfg(feature = "sensitivity")]
         tellegen::Study::new(module_json, tellegen::Problem::DcOpf).expect("study");
+    }
+
+    #[test]
+    fn retained_balanced_ingest_roundtrips_geo_layout_and_study_without_module_json() {
+        let mut retained =
+            ingest_case_retained(PM_NO_QMAX.as_bytes(), "powermodels-json", None).expect("ingest");
+        let payload: Value = serde_json::from_str(&retained.take_payload()).unwrap();
+        assert_eq!(payload["n_bus"].as_u64(), Some(2));
+        assert_eq!(payload["input_retained"].as_bool(), Some(true));
+        assert!(
+            payload.get("module_json").is_none(),
+            "retained ingest should omit module_json"
+        );
+        let input = retained.take_input().expect("retained BalancedInput");
+
+        // Stamp a layout directly on the retained handle.
+        let mut stamped = input
+            .apply_layout(r#"{"1":[-83.74,42.28],"2":[-83.70,42.30]}"#, "manual")
+            .expect("apply_layout");
+        let stamped_payload: Value = serde_json::from_str(&stamped.take_payload()).unwrap();
+        assert_eq!(stamped_payload["input_retained"].as_bool(), Some(true));
+        assert!(stamped_payload.get("module_json").is_none());
+        assert!(stamped_payload["layer"].as_str().is_some());
+        let located = stamped.take_input().expect("located BalancedInput");
+
+        // Extract GeoJSON directly from the retained handle.
+        let geo = located.extract_geo().expect("extract_geo");
+        assert!(geo.contains("FeatureCollection"));
+
+        // Re-apply the extracted GeoJSON onto the original unlocated handle.
+        let mut applied = input.apply_geo(&geo).expect("apply_geo");
+        let applied_payload: Value = serde_json::from_str(&applied.take_payload()).unwrap();
+        assert_eq!(applied_payload["report"]["matched_buses"].as_u64(), Some(2));
+        assert_eq!(applied_payload["input_retained"].as_bool(), Some(true));
+        assert!(applied_payload.get("module_json").is_none());
+        let applied_input = applied.take_input().expect("applied BalancedInput");
+
+        // On-demand IR materialization still produces a valid PowerIO module.
+        let ir = applied_input.module_json().expect("module_json");
+        assert!(ir.contains("\"schema\""));
+
+        // Study builds directly from the retained handle without IR round-trip,
+        // matching Study::new when no explicit options are provided.
+        #[cfg(feature = "sensitivity")]
+        {
+            let study =
+                Study::from_input(&applied_input, "dcopf", None).expect("Study::from_input");
+            let from_json = Study::new(&ir, "dcopf", None).expect("Study::new");
+            let sol: Value = serde_json::from_str(&study.solution().expect("solution")).unwrap();
+            assert_eq!(sol["status"].as_str(), Some("optimal"));
+
+            // Plain DC OPF cases must not acquire a calculation_settings extension on save.
+            let saved_retained: Value =
+                serde_json::from_str(&study.save_module().expect("save_module")).unwrap();
+            let saved_json: Value =
+                serde_json::from_str(&from_json.save_module().expect("save_module")).unwrap();
+            assert!(saved_retained["extensions"]
+                .get("tellegen.calculation_settings")
+                .is_none());
+            assert!(saved_json["extensions"]
+                .get("tellegen.calculation_settings")
+                .is_none());
+
+            // A saved module with an unknown future_option preserves settings_ignored diagnostics.
+            let mut extended: Value = serde_json::from_str(&ir).unwrap();
+            extended["extensions"] = serde_json::json!({
+                "tellegen.calculation_settings": {
+                    "version": 1,
+                    "calculation": "dcopf",
+                    "overrides": {"thermal": "rated", "future_option": 3}
+                }
+            });
+            let extended_json = extended.to_string();
+            let extended_input =
+                BalancedInput::retain(deserialize_module(&extended_json).expect("deserialize"));
+            let reopened_json = Study::new(&extended_json, "dcopf", None).expect("Study::new");
+            let reopened_retained =
+                Study::from_input(&extended_input, "dcopf", None).expect("Study::from_input");
+            let diag_json: Value =
+                serde_json::from_str(&reopened_json.solution().expect("solution")).unwrap();
+            let diag_retained: Value =
+                serde_json::from_str(&reopened_retained.solution().expect("solution")).unwrap();
+            assert_eq!(diag_retained["diagnostics"], diag_json["diagnostics"]);
+            let notices = diag_retained["diagnostics"]
+                .as_array()
+                .expect("diagnostics");
+            assert!(notices.iter().any(|d| {
+                d["code"].as_str() == Some("settings_ignored")
+                    && d["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("dcopf.future_option"))
+            }));
+
+            let settings_study = Study::from_input_with_settings(
+                &applied_input,
+                r#"{"calculation":"dcopf","overrides":{}}"#,
+            )
+            .expect("Study::from_input_with_settings");
+            let sol2: Value =
+                serde_json::from_str(&settings_study.solution().expect("solution")).unwrap();
+            assert_eq!(sol2["status"].as_str(), Some("optimal"));
+        }
     }
 
     /// Two buses, one generator with no `qmax`/`qmin`.

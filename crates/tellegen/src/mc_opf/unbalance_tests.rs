@@ -205,7 +205,7 @@ fn every_scaling_mode_meets_the_cap() {
         let result = solve_mc_ac_opf_instance(
             Arc::new(McAcOpfInstance::from_network(network(Some(cap), true)).unwrap()),
             &McOpfOptions {
-                scaling,
+                scaling: scaling.clone(),
                 ..Default::default()
             },
         )

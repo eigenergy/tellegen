@@ -206,7 +206,8 @@ pub(super) enum Quantity {
     /// A tap ratio, a served fraction, a logarithm: no base applies.
     Pure,
 }
-/// A column's quantity and the prepared terminal whose bus it sits at.
+/// A column's quantity and the prepared terminal whose bus it sits at. The
+/// terminal means nothing for a pure number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Unit {
     pub quantity: Quantity,
@@ -226,6 +227,12 @@ impl Unit {
     fn current(terminal: usize) -> Self {
         Self {
             quantity: Quantity::Current,
+            terminal,
+        }
+    }
+    fn power(terminal: usize) -> Self {
+        Self {
+            quantity: Quantity::Power,
             terminal,
         }
     }
@@ -377,16 +384,6 @@ impl Builder {
             Affine::var(self.var(format!("{name}:i"), start[1], unit)),
         ]
     }
-    /// `quantity` at the bus of the first column `pairs` name; a quantity
-    /// formed from constants only sits at the first terminal.
-    fn unit_of(&self, quantity: Quantity, pairs: &[&Pair]) -> Unit {
-        let terminal = pairs
-            .iter()
-            .flat_map(|pair| pair.iter())
-            .find_map(|part| part.terms.keys().next())
-            .map_or(0, |&column| self.units[column].terminal);
-        Unit { quantity, terminal }
-    }
     fn row(&mut self, name: String, e: Expr, lo: f64, hi: f64) -> usize {
         let origin = self.dual_map.origin(name.clone());
         self.dual_map.rows.push(origin);
@@ -441,8 +438,7 @@ impl Builder {
         for (j, &(p, q)) in curve.monitors.iter().enumerate() {
             let u = difference(voltage, p, q);
             let start = u[0].value(&self.start).hypot(u[1].value(&self.start));
-            let unit = self.unit_of(Quantity::Voltage, &[&u]);
-            let m = self.var(format!("{name}:magnitude:{j}"), start, unit);
+            let m = self.var(format!("{name}:magnitude:{j}"), start, Unit::voltage(p));
             self.start_lifts.push(StartLift::Magnitude(m, u.clone()));
             self.row(
                 format!("{name}:magnitude:{j}:nonnegative"),
@@ -477,10 +473,17 @@ impl Builder {
         }
         (sum(out), columns)
     }
-    fn power_lift(&mut self, name: &str, v: &Pair, i: &Pair, start: [f64; 2]) -> [usize; 2] {
-        // Rated where its current flows; a current fixed by constants
-        // leaves the voltage's bus.
-        let unit = self.unit_of(Quantity::Power, &[i, v]);
+    /// `v` is the voltage at `terminal`, whose bus sets the power's unit even
+    /// when both factors are constants.
+    fn power_lift(
+        &mut self,
+        name: &str,
+        terminal: usize,
+        v: &Pair,
+        i: &Pair,
+        start: [f64; 2],
+    ) -> [usize; 2] {
+        let unit = Unit::power(terminal);
         let ids = [
             self.var(format!("{name}:p"), start[0], unit),
             self.var(format!("{name}:q"), start[1], unit),
@@ -671,6 +674,7 @@ fn compile_inner(
                         }
                         let ids = b.power_lift(
                             &format!("{}:{end}:{k}", br.identity),
+                            node,
                             &voltage[node],
                             &i,
                             [0.0, 0.0],
@@ -796,7 +800,7 @@ fn compile_inner(
                 }
             }
             let ids = if let Some(cap) = port.apparent_max {
-                let ids = b.power_lift(&name, &u, &i, [0.0, 0.0]);
+                let ids = b.power_lift(&name, port.positive, &u, &i, [0.0, 0.0]);
                 let origin = b.dual_map.origins.len();
                 b.norm(
                     &format!("{name}:apparent"),
@@ -957,7 +961,7 @@ fn compile_inner(
                 [0.0, 0.0]
             };
             let i = b.pair(&format!("{name}:current"), i0, Unit::current(coil.positive));
-            let pq = b.power_lift(&name, &u, &i, p0);
+            let pq = b.power_lift(&name, coil.positive, &u, &i, p0);
             let zero_power = coil.current_max == Some(0.0) || coil.apparent_max == Some(0.0);
             if let Some(law) = &coil.load_law {
                 let parameter_terms = canonical_load
@@ -1302,7 +1306,7 @@ fn compile_inner(
             let lifted = b.pair(
                 &format!("sequence:{}", limit.identity),
                 [sequence[0].value(&b.start), sequence[1].value(&b.start)],
-                b.unit_of(Quantity::Voltage, &[&sequence]),
+                Unit::voltage(limit.positive),
             );
             b.start_lifts
                 .push(StartLift::Voltage(lifted.clone(), sequence.clone()));
@@ -1374,7 +1378,7 @@ fn compile_inner(
                 let lifted = b.pair(
                     &format!("sequence:{}:{name}", limit.identity),
                     [sequence[0].value(&b.start), sequence[1].value(&b.start)],
-                    b.unit_of(Quantity::Voltage, &[&sequence]),
+                    Unit::voltage(combination[0].0),
                 );
                 b.start_lifts
                     .push(StartLift::Voltage(lifted.clone(), sequence.clone()));

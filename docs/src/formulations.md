@@ -214,9 +214,8 @@ terminal voltage bands. Explicit tighter source bounds are preserved.
 A network may hold several islands: sets of buses joined by in-service
 branches and three-winding transformers but not by each other. Each
 supplied island has its own power balance. The DC programs fix
-the angle at every reference bus. The AC power flow keeps one slack per island,
-and each island's slack absorbs that island's balance. With nothing to trade
-across islands, each island clears at its own price.
+the angle at every reference bus. With nothing to trade across islands, each
+island clears at its own price.
 
 Two kinds of island need a decision first, and the response's `diagnostics`
 block reports each one:
@@ -224,19 +223,26 @@ block reports each one:
 - `island_deenergized`: an island with no in-service generator cannot serve its
   load, so the calculation excludes that island. Its buses carry no results. The
   diagnostic reports the unserved load in MW.
-- `island_reference_designated`: a supplied island that states no reference bus
-  gets one at the bus of its largest generator by `pmax`, the rule PowerIO
-  applies to a network with no reference at all.
+- `island_reference_designated`: in the DC calculations, the OPFs and load
+  service, a supplied island that states no reference bus gets one at the bus
+  of its largest generator by `pmax`, the rule PowerIO applies to a network
+  with no reference at all.
 
-The AC power flow also reports `island_extra_reference` when one island states
-several reference buses. The first one is the slack, and the others hold their
-voltage magnitude as PV buses, or as PQ buses when they host no generator.
+The AC power flow solves the reference buses the case states and designates
+none. Every supplied island needs at least one in-service reference bus and at
+least one bus that is not a reference. In a balanced network, a reference bus
+is in service when an in-service generator sits on it. A reference bus without
+one is solved as a load bus, as MATPOWER does, if its island has another
+reference. Otherwise the solve stops with error code `island_reference`, and
+the message names each failing island and its out-of-service reference buses.
+The common cause is a reference whose generator is out of service.
 
-For a balanced network, AC power flow counts only references with an online
-generator. If none qualify in a supplied island, `island_reference_designated`
-names the new slack. An explicit reference in a typed AC power flow instance
-can represent an external source. It keeps its voltage and angle even without
-a generator there, and adds no generator row to `dispatch`.
+An island may have several reference buses. Each one holds its stated voltage
+magnitude and angle and absorbs the power mismatch at its own bus, as in
+MATPOWER's `newtonpf`. In a typed AC power flow instance, the references are its
+`Reference` specifications. Such a reference can represent an external source:
+it keeps its voltage and angle even without a generator there, and adds no
+generator row to `dispatch`.
 
 ## AC power flow (polar)
 
@@ -727,8 +733,8 @@ so its verdict does not depend on `voltage_base_v` or `power_base_va`:
 |---|---|
 | Voltage equations (`kvl_pu`) | the largest source voltage, `reference_voltage_v` |
 | Power definitions and prescribed powers (`power_link_pu`, `prescribed_power_pu`) | the apparent power the devices exchange, `reference_power_va`: generation and consumption counted once, at least 1 VA |
-| Current balances (`kcl_pu`) | the reference power over the reference voltage |
-| Limits (`relative_limit_violation`) | the bound itself; a zero bound uses the reference of its unit |
+| Current balances, at terminals and between transformer windings (`kcl_pu`) | the reference power over the reference voltage |
+| Limits (`relative_limit_violation`) | the bound itself; a zero bound uses the reference of its unit, or one for a ratio or an angle |
 
 `kcl_a`, `kvl_v` and `power_link_va` report the largest residuals in amperes,
 volts and volt-amperes. A base far from the network's scale can still make the
@@ -844,10 +850,14 @@ bases without building a model:
   regulators. An open switch joins nothing. Only an isolating transformer
   separates two zones.
 - A zone holding a voltage source takes the source's largest voltage magnitude
-  as its phase to neutral base. Each isolating transformer carries the base to
-  the zone on its other side by the ratio of the two windings' nominal phase
-  voltages. A zone reached twice keeps its first base. A zone no transformer
-  path reaches takes the first source's base.
+  as its phase to neutral base. When it holds several sources, the first one in
+  the network's source table sets the base, even if another is higher. Each
+  isolating transformer carries the base to the zone on its other side by the
+  ratio of the two windings' nominal phase voltages, each multiplied by its
+  winding's stated tap. A zone reached twice keeps its first base. A zone no
+  transformer path reaches takes the first source's base.
+- A source without a positive voltage magnitude sets no base. In a network where
+  no source has one, every zone gets a base of 1 V.
 - The ampacity power base of a zone is `fixed_power_base_va` (1 MVA) when the
   zone holds a voltage source, when no isolating transformer touches it, or
   when its line to line base is above `low_voltage_threshold_v` (1 kV). Any
@@ -857,9 +867,11 @@ bases without building a model:
   largest rated current of the transformer windings in it, and a zone with
   neither takes `fallback_power_base_va` (1 MVA).
 
-Each zone records which rule set its base. `McOpfResult::scaling_zones` lists
-the voltage and power base each zone received, and the saved report keeps the
-list. When a zone of two or more buses falls back to a transformer rating or
+Each zone records which rule set its base. A line, closed switch, transformer
+winding or voltage source on an undeclared bus is an error.
+
+`McOpfResult::scaling_zones` lists the voltage and power base each zone received,
+and the saved report keeps the list. When a zone of two or more buses falls back to a transformer rating or
 the fallback base, the run carries an `MC_OPF.SCALING_WEAK_ZONE_BASE` warning.
 The result is still valid. The base may fit the zone's currents poorly.
 
@@ -867,19 +879,25 @@ A variable's factor is the working base of its quantity over the target base
 at its bus: voltage, current (`S / V`) or power. A tap ratio, a served
 fraction and a logarithm have factor one. A row's factor follows from its own
 terms in the scaled variables. A current balance is measured in the target
-current and a power definition in the target power. A normalised limit such as
-`(a / cap)² + (b / cap)² ≤ 1` keeps factor one.
+current and a power definition in the target power. A row of voltage products,
+such as an angle limit, is divided by its largest scaled coefficient. A
+normalised limit such as `(a / cap)² + (b / cap)² ≤ 1` keeps factor one.
 
 A retained session keeps its compiled model and its warm start when only
 `scaling` changes.
 
-`Global` stays the default. On single-zone low voltage feeders it needed the
-fewest iterations of the modes. `ZonalAmpacity` is worth trying on a network
-with medium and low voltage zones when a solve is slow or stops short: on such
-a case with volt-var control it halved the iterations and was within a few
-iterations elsewhere. `PerUnit` with a 1 MVA base was not faster than `Global`
-on any network tried. Compare objectives as well as iterations: with free taps or
-volt-var control, two modes can stop at different local optima.
+`Global` stays the default. On 49 benchmark cases where both reach the same
+objective, `ZonalAmpacity` and `Global` took the same total number of
+iterations, and between 0.88 and 1.10 times as many on any one case. `PerUnit`
+with a 1 MVA base took about 16 % more iterations than `ZonalAmpacity` on a
+subset of them. `ZonalAmpacity` is worth trying on a network with medium and low
+voltage zones when a solve is slow or stops short.
+
+Compare objectives as well as iterations: with free taps or volt-var control,
+two modes can stop at different local optima. On one volt-var case `Global` took
+187 iterations and `ZonalAmpacity` 97, but they ended at different points, with
+the objective 0.9 % lower under `ZonalAmpacity`. That is not a like for like
+speedup.
 
 #### Solve time on large networks
 
@@ -887,10 +905,16 @@ volt-var control, two modes can stop at different local optima.
 every back-solve itself. The nonlinear solver refines each step against the
 full system either way, so the inner pass is usually redundant. With it off,
 50 feeder cases of 3,000 to 28,000 buses reached the same objective to twelve
-digits in the same number of iterations, give or take four, in a third less
-solve time. It stays on by default because the solver's own test set has a
-problem that needs half as many iterations again without it. Compare the
-objective and the iteration count once on your own network before relying on it.
+digits in the same number of iterations, give or take four.
+
+The time it saves depends on the case and the solver version. Those 50 cases
+took a third less solve time with POUNCE 0.21. POUNCE 0.24 is faster to begin
+with, and leaves less to save: of two large feeders timed again, one took 17 %
+less time and the other showed no clear difference.
+
+It stays on by default because the solver's own test set has a problem that
+needs half as many iterations again without it. Compare the objective, the
+iteration count and the time on your own network before relying on it.
 
 ### Results
 
@@ -912,7 +936,7 @@ The optional transformer `tap` is the optimized physical coefficient in the
 canonical winding convention; fixed taps remain in the retained instance.
 
 `McOpfResult::to_module_json` and `solve_mc_ac_opf_module_json` emit a canonical
-PowerIO `McAcOpfSolution` plus version 10 of the namespaced module extension
+PowerIO `McAcOpfSolution` plus version 11 of the namespaced module extension
 `org.eigenergy.tellegen.mc_opf`. The canonical value retains voltages,
 source/generator dispatch and the original instance. The extension carries the
 complete ledgers, axes, optimized taps, numerical options/bases, residuals,
@@ -926,17 +950,31 @@ audit before current sparse rank qualification and newly
 supported load/inverter/transformer/control-profile derivatives are recomputed from the retained canonical
 instance. Versions 7–8 use their original largest-residual sparse pivot order
 and work accounting for verification before sparsity-aware rank qualification
-is recomputed. Version 10 adds the solver coordinates to the options and the
-zone bases they resolved to; a version 9 report reads as `Global` with no zones.
-Re-export writes version 10; older unsupported entries are not silently
-accepted as current claims. Upgrading does not rerun optimization.
+is recomputed. A result read from version 9 or earlier is saved again as version 9,
+because it has no residual references to write; older unsupported entries are not
+silently accepted as current claims. Version 11 adds the solver coordinates to the
+options and the zone bases they resolved to. An older report reads as `Global` with
+no zones, and one that carries either is rejected. A version 10 report is saved
+again as version 11. Upgrading does not rerun optimization.
 This uses PowerIO's existing extension mechanism without changing its schema.
 
 `McOpfResult::from_module_json` reads this complete report and preserves module
 records and unrelated extensions on re-export. It rejects missing/unknown report
 versions, inconsistent identities or vector lengths, changed instance/base
-fingerprints, and disagreement with canonical voltage columns. Reading a report
-with dual data recompiles its declared problem, recomputes the derivative/KKT
+fingerprints, and disagreement with canonical voltage columns.
+
+Version 10 added the five physical residual fields. A report from version 10 on
+must have all of them. Its reference power must match the saved device ledgers, and
+its residuals in amperes, volts and volt-amperes must match the dimensionless
+ones. A report from version 9 or earlier has only the six dimensionless
+residuals, in the working units of its solve. They are kept as saved, and the
+physical fields read as zero. That report was accepted against its working
+bases, so the rechecks on import measure each residual against its reference or
+one working unit, whichever is larger. They never allow less than the version
+that saved it, so the change of rule refuses no older report. Solve again to
+judge such a point by the present rule.
+
+Reading a report with dual data recompiles its declared problem, recomputes the derivative/KKT
 diagnostics, and checks the stored primal against the physical ledgers and
 canonical voltages. It rejects inconsistent multipliers, scaling metadata and
 derived marginal claims.
@@ -1500,8 +1538,8 @@ The numerical review is complete. [Issue #338](https://github.com/eigenergy/tell
 remains open for a canonical per-coil dispatch representation and phase-neutral
 DELTA support; those changes are not part of this patch. Saved report versions
 6, 7 and 8 are checked under their original rank rules before upgrade to
-version 10, and altered rank claims are rejected. Report versions are separate
-from package versions.
+the current rank audit, and altered rank claims are rejected. Report versions are
+separate from package versions.
 
 ## Optimal transmission switching
 

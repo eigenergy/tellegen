@@ -506,3 +506,49 @@ UNITS LPS
         .iter()
         .any(|n| n.contains("J2") && n.contains("unmet")));
 }
+
+/// A pump from a reservoir straight into a tank, switched by the tank's
+/// level: between two fixed heads, only its curve sets its flow.
+fn fill_pump(pump: &str, curve: &str) -> String {
+    format!(
+        "[JUNCTIONS]\nJ 0 10\n\n[RESERVOIRS]\nR 0\n\n[TANKS]\nT 40 3.2 0 5 10 0 *\n\n\
+         [PIPES]\nP T J 100 300 130 0 Open\n\n[PUMPS]\nPU R T {pump}\n\n[CURVES]\n{curve}\n\n\
+         [STATUS]\nPU Closed\n\n\
+         [CONTROLS]\nLINK PU OPEN IF NODE T BELOW 3\nLINK PU CLOSED IF NODE T ABOVE 4.5\n\n\
+         [OPTIONS]\nUnits LPS\nHeadloss H-W\n\n\
+         [TIMES]\nDuration 12:00\nHydraulic Timestep 1:00\n\n[END]\n"
+    )
+}
+
+/// A pump a control opens comes from its closed state's zero flow, where its
+/// curve may be flat, and constant power never leaves. It fills the tank all
+/// the same, solved by the global gradient algorithm.
+#[test]
+fn a_pump_opened_between_fixed_heads_fills_its_tank() {
+    for (pump, curve) in [
+        ("HEAD C", "C 0 62.2\nC 200 48\nC 400 0"),
+        ("HEAD C", "C 0 62\nC 100 58\nC 200 48\nC 300 30\nC 400 1"),
+        // Exponent 0.58: steepest at zero flow.
+        ("HEAD C", "C 0 60\nC 100 50\nC 200 45"),
+        ("POWER 90", ""),
+    ] {
+        let net = read_inp(&fill_pump(pump, curve)).unwrap().network;
+        let sim = run(&net);
+        let (link, tank) = (link(&sim, "PU"), node(&sim, "T"));
+        assert!(sim.notes.is_empty(), "{pump}: {:?}", sim.notes);
+        assert!(sim.steps.iter().all(|s| s.solver == StepSolver::Gga));
+        assert!(sim.steps[0].flows[link].abs() < 1e-12);
+        // Each gives 200 to 250 L/s at a lift of 43 to 44.5 m.
+        assert!(
+            sim.steps
+                .iter()
+                .any(|s| (0.2..0.25).contains(&s.flows[link])),
+            "{pump}"
+        );
+        // Off at 4.5 m, on again at 3 m.
+        assert!(
+            sim.steps.iter().all(|s| s.heads[tank] > 42.9),
+            "{pump}: the tank runs down"
+        );
+    }
+}
