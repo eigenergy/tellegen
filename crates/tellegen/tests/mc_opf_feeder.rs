@@ -43,19 +43,19 @@ fn network() -> powerio_dist::MulticonductorNetwork {
     n
 }
 fn options() -> McOpfOptions {
-    McOpfOptions {
-        collect_duals: true,
-        max_iterations: 100,
-        ..Default::default()
-    }
+    let mut options = McOpfOptions::default();
+    options.collect_duals = true;
+    options.max_iterations = 100;
+    options
 }
 fn solve(n: powerio_dist::MulticonductorNetwork) -> McOpfResult {
     solve_mc_ac_opf_instance(
         Arc::new(McAcOpfInstance::from_network(n).unwrap()),
         // Perturbed and fresh comparison solves need physical results only.
-        &McOpfOptions {
-            collect_duals: false,
-            ..options()
+        &{
+            let mut options = options();
+            options.collect_duals = false;
+            options
         },
     )
     .unwrap()

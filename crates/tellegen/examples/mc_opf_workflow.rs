@@ -138,9 +138,10 @@ fn workflow(
     let without_duals = sensitivity_summary(cold, parameter);
 
     session.apply_edits(edits)?;
-    session.set_options(McOpfOptions {
-        collect_duals: true,
-        ..session.options().clone()
+    session.set_options({
+        let mut options = session.options().clone();
+        options.collect_duals = true;
+        options
     })?;
     // Edits/options invalidate current detail but retain the previous primal.
     let stale = session.sensitivities().err();
@@ -182,13 +183,11 @@ fn run() -> Result<()> {
     } else {
         serde_json::from_str(&fs::read_to_string(&args[1])?)?
     };
-    let mut session = McOpfSession::new(
-        instance,
-        McOpfOptions {
-            max_iterations: 100,
-            ..Default::default()
-        },
-    )?;
+    let mut session = McOpfSession::new(instance, {
+        let mut options = McOpfOptions::default();
+        options.max_iterations = 100;
+        options
+    })?;
     let (summary, report) = workflow(&mut session, &edits, &parameter)?;
     if let Some(path) = args.get(2) {
         fs::write(path, report)?;
@@ -227,13 +226,11 @@ mod tests {
         assert_eq!(instance.network().buses().len(), 4);
         let parameter = load_parameter(&instance).unwrap();
         let edits = demo_edits(&instance, &parameter);
-        let mut session = McOpfSession::new(
-            instance,
-            McOpfOptions {
-                max_iterations: 100,
-                ..Default::default()
-            },
-        )
+        let mut session = McOpfSession::new(instance, {
+            let mut options = McOpfOptions::default();
+            options.max_iterations = 100;
+            options
+        })
         .unwrap();
         let (summary, report) = workflow(&mut session, &edits, &parameter).unwrap();
         assert_eq!(summary["solves"], 2);
@@ -302,7 +299,7 @@ mod tests {
         assert!((forward - marginal.derivative.unwrap()).abs() < 1e-8);
 
         let mut saved: Value = serde_json::from_str(&report).unwrap();
-        assert_eq!(saved["extensions"][MC_OPF_RESULT_EXTENSION]["version"], 10);
+        assert_eq!(saved["extensions"][MC_OPF_RESULT_EXTENSION]["version"], 11);
         saved["extensions"][MC_OPF_RESULT_EXTENSION]["version"] = json!(999);
         let error = McOpfResult::from_module_json(&saved.to_string()).unwrap_err();
         assert_eq!(error.stage, McOpfStage::Import);
