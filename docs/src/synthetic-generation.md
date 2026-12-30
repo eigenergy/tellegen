@@ -65,7 +65,7 @@ per iteration.
 | `electrify` | site generation; design every corridor; run the corridor plan and the reactive plan; build the PowerIO network |
 | `dc_opf` | the engine's DC OPF per island |
 | `calibrate` | one recorded calibration step per call |
-| `ac_pf` | the engine's AC power flow per island at the DC OPF dispatch |
+| `ac_pf` | the engine's AC power flow per island at the DC OPF dispatch; the warning `ac_pf_voltage_out_of_band` names the worst bus when it converges with buses outside the emergency band |
 | `finalize` | wrap the network in a module with its producer and history |
 
 Every stage up to `electrify` is O(n log n). The library reads no clock, no
