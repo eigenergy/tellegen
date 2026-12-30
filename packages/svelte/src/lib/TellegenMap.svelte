@@ -712,9 +712,10 @@
 		projectionCache?.segments === transfers ? projectionCache.screen : undefined
 	);
 	let flowTime = $state(0);
-	const moving = $derived(
-		!!projected?.arrows.length && !app.flowPaused && !prefersReducedMotion.current
-	);
+	/** Explanatory motion: the viewer's Motion setting and the system's
+	 * reduced-motion preference must both allow it. */
+	const animate = $derived(app.preferences.motion && !prefersReducedMotion.current);
+	const moving = $derived(!!projected?.arrows.length && !app.flowPaused && animate);
 	$effect(() => {
 		if (!moving) return;
 		let frame = requestAnimationFrame(advance);
@@ -1730,6 +1731,20 @@
 		});
 	}
 	/** A branch layer's props for `stroke`, and the values they depend on. */
+	/** After a solve, bus colours ease from the old operating point to the new
+	 * one, so the eye sees which prices moved. Off while a drag previews, where
+	 * colours must follow the pointer, and off without motion. */
+	const settle = $derived(
+		animate && !ctrl.previewing
+			? {
+					getFillColor: {
+						duration: 600,
+						easing: (t: number) => 1 - (1 - t) ** 3
+					}
+				}
+			: undefined
+	);
+
 	function strokeProps(stroke: (b: NetworkBranch) => LineStroke, depends: unknown[]) {
 		return {
 			getColor: (b: NetworkBranch) => stroke(b).color,
@@ -1865,6 +1880,7 @@
 					autoHighlight: true,
 					highlightColor: palette.highlightSoft,
 					onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'hosted', 'bus'),
+					transitions: settle,
 					updateTriggers: {
 						getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
 						getFillColor: [d, theme, sequential.id],
@@ -1938,6 +1954,7 @@
 						autoHighlight: true,
 						highlightColor: palette.highlightSoft,
 						onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'local', 'bus'),
+						transitions: settle,
 						updateTriggers: {
 							getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
 							getFillColor: [d, theme, sequential.id],
@@ -2616,7 +2633,13 @@
 			{#if waterTip}<WaterTooltip tooltip={waterTip} />{/if}
 			{#if selectedBusCue}
 				{#key selectedBusCue.key}
-					<div class="selected-bus-cue" bind:this={selectedCueEl} aria-hidden="true"></div>
+					<div class="selected-bus-cue" bind:this={selectedCueEl} aria-hidden="true">
+						{#if ctrl.priceField && animate}
+							<!-- A sensitivity is a disturbance spreading out from this bus: two
+							     rings say so once, as the field appears, and then rest. -->
+							<span class="ripple"></span><span class="ripple late"></span>
+						{/if}
+					</div>
 				{/key}
 			{/if}
 			{#if selectedBranchCue}
@@ -2802,6 +2825,28 @@
 		stroke: rgb(var(--accent-rgb) / 0.92);
 		stroke-width: 3;
 		animation: selected-branch-line-pop 320ms var(--ease-out);
+	}
+
+	.ripple {
+		position: absolute;
+		inset: -2px;
+		border: 1.5px solid var(--accent);
+		border-radius: 999px;
+		opacity: 0;
+		animation: sensitivity-ripple 1.4s var(--ease-settle) both;
+	}
+	.ripple.late {
+		animation-delay: 0.22s;
+	}
+	@keyframes sensitivity-ripple {
+		0% {
+			opacity: 0.7;
+			transform: scale(1);
+		}
+		100% {
+			opacity: 0;
+			transform: scale(9);
+		}
 	}
 
 	@keyframes selected-bus-pop {
@@ -3079,6 +3124,9 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		.ripple {
+			display: none;
+		}
 		.selected-bus-cue,
 		.selected-branch-halo,
 		.selected-branch-line {

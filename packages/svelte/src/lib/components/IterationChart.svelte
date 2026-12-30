@@ -108,6 +108,11 @@
 		}
 	}
 
+	:global(.tellegen:not([data-motion])) polyline {
+		animation: none;
+		stroke-dashoffset: 0;
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		polyline {
 			animation: none;

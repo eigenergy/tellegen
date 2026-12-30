@@ -4,7 +4,14 @@ import { transferReading } from './diagram/transmission-transfer.js';
 import { readable } from './format.js';
 
 type Geometry = { buses: NetworkBus[]; branches: NetworkBranch[] };
-type Segment = { a: [number, number]; b: [number, number]; label?: string; radius?: number };
+type Segment = {
+	a: [number, number];
+	b: [number, number];
+	label?: string;
+	radius?: number;
+	/** Relative arrow speed: power carried, against the heaviest line shown. */
+	rate?: number;
+};
 type XY = { x: number; y: number };
 const MAX_ARROWS = 160;
 const MAX_LINES = 2000;
@@ -61,6 +68,7 @@ export function transferSegments(
 		if (part)
 			result.push({
 				...part,
+				rate: reading.magnitude,
 				radius: radius && Math.max(radius(from), radius(to)),
 				label: selected === null ? undefined : readable(reading.magnitude, 'MW').text
 			});
@@ -83,10 +91,23 @@ export function transferSegments(
 		const lookup = new Map(flows.map((f) => [f.branch, f]));
 		for (const b of network.branches) add(b, buses.get(b.from), buses.get(b.to), lookup.get(b.id));
 	}
+	// Arrows move at a speed that grows with the power they carry, on a square
+	// root so a light line still visibly moves: the map reads as a flow field.
+	const heaviest = Math.max(0, ...result.map((s) => s.rate ?? 0));
+	for (const s of result)
+		s.rate =
+			heaviest > 0 && selected === null ? 0.4 + 1.2 * Math.sqrt((s.rate ?? 0) / heaviest) : 1;
 	return result;
 }
 
-type Arrow = XY & { u: number; v: number; travel: number; length: number; phase: number };
+type Arrow = XY & {
+	u: number;
+	v: number;
+	travel: number;
+	length: number;
+	phase: number;
+	rate: number;
+};
 
 /** Project only when the camera or operating point changes. Animation uses
  * these screen coordinates without waking MapLibre or rebuilding Deck layers. */
@@ -101,7 +122,7 @@ export function projectTransfers(
 	const arrows: Arrow[] = [];
 	let label: XY | undefined;
 	let focus: (XY & { gap: number }) | undefined;
-	for (const [i, { a, b, label: text, radius = 0 }] of segments.entries()) {
+	for (const [i, { a, b, label: text, radius = 0, rate = 1 }] of segments.entries()) {
 		const shift = nearestLongitude(a[0], center) - a[0];
 		const start = project([a[0] + shift, a[1]]);
 		const end = project([b[0] + shift, b[1]]);
@@ -123,7 +144,7 @@ export function projectTransfers(
 		// Stagger by route order so panning another arrow off screen, or
 		// sorting by visible length, never changes this arrow's position.
 		const phase = (i * 0.618) % 1;
-		arrows.push({ x, y, u: unit * dx, v: unit * dy, length, travel, phase });
+		arrows.push({ x, y, u: unit * dx, v: unit * dy, length, travel, phase, rate });
 		if (text) {
 			// Keep the inspector beyond the full sweep and its pointer.
 			let extent = sweep / 2 + 12;
@@ -155,7 +176,7 @@ export function transferPath(arrows: Arrow[], time?: number) {
 	let path = '';
 	for (const arrow of arrows) {
 		const { u, v, travel } = arrow;
-		const phase = time === undefined ? 0.5 : (time / 2400 + arrow.phase) % 1;
+		const phase = time === undefined ? 0.5 : ((time / 2400) * arrow.rate + arrow.phase) % 1;
 		const offset = (phase - 0.5) * travel;
 		const x = arrow.x + u * offset;
 		const y = arrow.y + v * offset;
