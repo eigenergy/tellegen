@@ -1,5 +1,11 @@
 # @tellegen/webmcp
 
+## 0.5.1
+
+### Patch Changes
+
+- [#740](https://github.com/eigenergy/tellegen/pull/740) [`d619367`](https://github.com/eigenergy/tellegen/commit/d619367338b0eb52d3b84ee862ddf95459f7160a) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Water: `floor_at_demand_only` keeps a pressure floor only where a junction draws water. The schedule panel and tool now use it, so pump suctions and mains on high ground no longer rule out a schedule.
+
 ## 0.5.0
 
 ### Minor Changes

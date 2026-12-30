@@ -1,5 +1,17 @@
 # @tellegen/engine
 
+## 0.12.3
+
+### Patch Changes
+
+- [#716](https://github.com/eigenergy/tellegen/pull/716) [`c23da6c`](https://github.com/eigenergy/tellegen/commit/c23da6cbe3f3916c83018de68361d4b0c050dfb4) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Experimental multiconductor OPF: a bus's `vuf_max` now caps its voltage unbalance factor. Networks that carry it were refused before.
+
+- [#740](https://github.com/eigenergy/tellegen/pull/740) [`d619367`](https://github.com/eigenergy/tellegen/commit/d619367338b0eb52d3b84ee862ddf95459f7160a) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Water: `floor_at_demand_only` keeps a pressure floor only where a junction draws water. The schedule panel and tool now use it, so pump suctions and mains on high ground no longer rule out a schedule.
+
+- [#740](https://github.com/eigenergy/tellegen/pull/740) [`efff0ca`](https://github.com/eigenergy/tellegen/commit/efff0ca674792058dc3a3218f9058c7a9cdaec0b) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Water: a solve that needs more than 2 GiB of memory no longer fails when it reports progress or returns its result.
+
+- [#740](https://github.com/eigenergy/tellegen/pull/740) [`bcf9765`](https://github.com/eigenergy/tellegen/commit/bcf9765990ca55957bbdfa627d9060ed7dc3fc18) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Water: pump schedules on large networks start from a simulated one and hold its pump and valve states, so a city's day solves. A pressure floor no pump can reach is named.
+
 ## 0.12.2
 
 ### Patch Changes
