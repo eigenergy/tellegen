@@ -68,7 +68,7 @@ pub fn mc_opf_initial_point_from_pf(
 pub(super) fn prepare(
     instance: &McAcOpfInstance,
     bases: &McAcOpfAssemblyOptions,
-) -> Result<powerio_matrix::McAcOpfPreparation, McOpfError> {
+) -> Result<super::model::Prepared, McOpfError> {
     if let Some(point) = instance.initial_point() {
         validate_identities(point, instance.network())?;
     }
@@ -82,8 +82,13 @@ pub(super) fn prepare(
     } else {
         instance
     };
-    build_mc_ac_opf_preparation(input, bases)
+    powerio_matrix::build_mc_ac_opf_preparation_with_unbalance(input, bases)
         .map_err(|e| McOpfError::from_powerio(McOpfStage::Preparation, e))
+        .and_then(|prepared| {
+            super::model::Prepared::new(prepared, input.network()).map_err(|e| {
+                McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Preparation, e)
+            })
+        })
 }
 
 fn invalid(target: &str, message: &str) -> McOpfError {

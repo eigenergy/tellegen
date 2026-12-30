@@ -25,7 +25,9 @@ pub struct McOpfConstraintId {
     pub label: String,
     pub synthetic: bool,
     /// If present, the row is a squared norm divided by this working-unit
-    /// radius squared. Other rows use their compiled expression coordinates.
+    /// radius squared. For a voltage unbalance cap `u` it is
+    /// `|V2|² / u² - |V1|²` divided by the bus's voltage base squared. Other
+    /// rows use their compiled expression coordinates.
     pub norm_divisor_pu: Option<f64>,
 }
 

@@ -381,7 +381,7 @@ fn compile(
         instance,
         &McAcOpfAssemblyOptions::new(options.voltage_base_v, options.power_base_va),
     )?;
-    let fingerprint = result::fingerprint(&prep)?;
+    let fingerprint = result::fingerprint(&prep.preparation, &prep.unbalance_limits)?;
     let model = model::compile_with_parameters(prep, instance.network())
         .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     Ok((model, fingerprint))

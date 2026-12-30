@@ -136,7 +136,9 @@ fn costs_dispatch_limits_and_constraint_selection_have_physical_effects() {
         },
     ])
     .unwrap();
-    let prep = initial::prepare(s.instance(), &Default::default()).unwrap();
+    let prep = initial::prepare(s.instance(), &Default::default())
+        .unwrap()
+        .preparation;
     let g = prep.devices.iter().find(|d| d.identity == "g").unwrap();
     assert!(g
         .coils

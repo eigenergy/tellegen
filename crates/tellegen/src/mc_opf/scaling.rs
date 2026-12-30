@@ -192,7 +192,8 @@ pub(super) fn resolve(
 /// One factor for each row, from the row's own terms in the scaled columns.
 ///
 /// A normalised limit, `(a / cap)² + (b / cap)² ≤ 1` or the same with a floor,
-/// has a value that does not move with the columns: it keeps factor one. The
+/// has a value that does not move with the columns: it keeps factor one. So
+/// does a voltage unbalance cap, divided by its bus's voltage base. The
 /// compiler marks these rows with their divisor. Any other row with linear
 /// terms is divided by its largest linear coefficient, so a balance of
 /// currents is measured in the target current and a power link in the target

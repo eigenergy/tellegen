@@ -625,8 +625,26 @@ use a nonnegative magnitude auxiliary and stable softplus transitions with width
   phase-ground, phase-neutral and phase-phase volt-var/volt-watt controls with
   per-phase or averaged sensing; and isolated DC-link active-power coupling.
 - Phase-ground, phase-neutral, phase-phase and neutral-voltage limits;
-  positive-, negative- and zero-sequence voltage limits; and bus/line angle
-  windows strictly inside $(-\pi/2,\pi/2)$.
+  positive-, negative- and zero-sequence voltage limits; a cap on the voltage
+  unbalance factor; and bus/line angle windows strictly inside
+  $(-\pi/2,\pi/2)$.
+
+A bus's `vuf_max` caps the voltage unbalance factor, the magnitude of the
+negative sequence voltage $V_2$ over that of the positive sequence voltage
+$V_1$, as the ratio it is and not as a cap on $|V_2|$ at an assumed $|V_1|$:
+
+$$
+|V_2|^2 \le u^2\,|V_1|^2 .
+$$
+
+The value is dimensionless, 0.02 for two percent. It needs exactly three phase
+terminals, and it belongs to the bus's `terminal_voltage_bounds` selection. The
+model divides the row by $u^2$ and by the square of the bus's own voltage base,
+so it has the same size at 11 kV as at 230 V. The row is not convex, so a solve
+can end in a local optimum. The acceptance check
+measures the ratio from the terminal voltages. The dual audit reports the row's
+multiplier; there is no marginal value for the cap itself yet. The limit
+listing of a distribution study has no row for it either.
 
 Instance constraint selection uses `transformer:<name>` in `conductor_limits`
 for transformer limits and `ibr:<name>` in `generator_capability` for inverter
@@ -865,7 +883,8 @@ fraction and a logarithm have factor one. A row's factor follows from its own
 terms in the scaled variables. A current balance is measured in the target
 current and a power definition in the target power. A row of voltage products,
 such as an angle limit, is divided by its largest scaled coefficient. A
-normalised limit such as `(a / cap)² + (b / cap)² ≤ 1` keeps factor one.
+normalised limit such as `(a / cap)² + (b / cap)² ≤ 1` keeps factor one, and so
+does a voltage unbalance cap.
 
 A retained session keeps its compiled model and its warm start when only
 `scaling` changes.
