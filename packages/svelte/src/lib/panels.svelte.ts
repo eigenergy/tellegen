@@ -26,6 +26,8 @@ export interface PanelRegistration {
 	tab?: boolean;
 	/** A count shown beside the tab's name, such as new messages in the Log. */
 	badge?: number;
+	/** Floating, end where the content does. The stored height is the most it takes. */
+	fitContent?: boolean;
 }
 interface SavedPanel extends PanelBounds {
 	position: PanelPosition;
@@ -35,7 +37,9 @@ interface StoredLayout {
 	panels: Record<string, SavedPanel>;
 }
 const KEY = Symbol('tellegen.panel-layout');
-const STORAGE_KEY = 'tellegen.panel-layout.v1';
+/** The `localStorage` key under which `PanelLayout` saves each panel's dock or floating
+ * position. A host that clears its own saved preferences can remove this one too. */
+export const PANEL_LAYOUT_KEY = 'tellegen.panel-layout.v1';
 export const PANEL_BREAKPOINT = 960;
 export const PANEL_MIN_DOCK_HEIGHT = 500;
 /** Minimum space for the scales between the two docks, including padding. */
@@ -406,7 +410,7 @@ export class PanelLayout {
 		this.#storage = storage;
 		if (!storage) return;
 		try {
-			const text = storage.getItem(STORAGE_KEY);
+			const text = storage.getItem(PANEL_LAYOUT_KEY);
 			if (!text) return;
 			const value = JSON.parse(text) as StoredLayout;
 			if (value.version !== 1 || !value.panels || typeof value.panels !== 'object') return;
@@ -432,7 +436,7 @@ export class PanelLayout {
 		if (!this.#storage) return;
 		try {
 			this.#storage.setItem(
-				STORAGE_KEY,
+				PANEL_LAYOUT_KEY,
 				JSON.stringify({
 					version: 1,
 					panels: this.placements

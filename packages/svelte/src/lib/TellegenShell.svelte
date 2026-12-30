@@ -52,12 +52,17 @@
 		offlineBasemap?: (theme: MapTheme) => BasemapStyle;
 		/** How the Network panel behaves: `open` (default true) when the shell mounts,
 		 * and `followSelection` (default true) for an inspector beside selected
-		 * map equipment. On compact screens and diagrams the panel shows it instead. */
+		 * map equipment. On compact screens and diagrams the panel shows it instead.
+		 * `calculation`, `solveCard` and `displayControls` (each default true) are
+		 * `ControlPanel`'s parts of the same names. */
 		networkPanel?: {
 			open?: boolean;
 			followSelection?: boolean;
 			/** Optional host content below a local case's statistics. */
 			caseNote?: Snippet<[LocalCase]>;
+			calculation?: boolean;
+			solveCard?: boolean;
+			displayControls?: boolean;
 		};
 	} = $props();
 
@@ -264,6 +269,9 @@
 			caseNote={networkPanel.caseNote}
 			initiallyOpen={networkPanel.open ?? true}
 			followSelection={networkPanel.followSelection ?? true}
+			calculation={networkPanel.calculation ?? true}
+			solveCard={networkPanel.solveCard ?? true}
+			displayControls={networkPanel.displayControls ?? true}
 		/>
 	{/if}
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}

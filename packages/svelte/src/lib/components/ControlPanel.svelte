@@ -21,7 +21,10 @@
 		caseNote,
 		flowDirections = false,
 		initiallyOpen = true,
-		followSelection = true
+		followSelection = true,
+		calculation = true,
+		solveCard = true,
+		displayControls = true
 	}: {
 		/** Optional host content rendered under a local case's stats. */
 		caseNote?: Snippet<[LocalCase]>;
@@ -31,6 +34,15 @@
 		/** Open and bring the panel forward when a bus or branch is selected. Off, a
 		 * selection updates the panel without opening it. */
 		followSelection?: boolean;
+		/** Show the calculation selector and its Learn more button. Off for a host that
+		 * offers both elsewhere. */
+		calculation?: boolean;
+		/** Show the calculation's result and progress (`SolveCard`) under the network's
+		 * figures. Off for a host that reports the run elsewhere. */
+		solveCard?: boolean;
+		/** Show the display controls: the bus colour switch, the scales and the size key.
+		 * Off for a host that has its own. */
+		displayControls?: boolean;
 	} = $props();
 
 	const app = getAppState();
@@ -91,10 +103,19 @@
 	);
 	/** The key is drawn over the map (`MapKey`), so this panel leaves it out. */
 	const keyOnMap = $derived(layout.keyOnMap && ctrl.drawnOnMap);
+	/** The selection block shows a readout or a dynamics key, apart from its display controls. */
+	const selectionShown = $derived(
+		!ctrl.inspectedPoint &&
+			(dynamicsSelection ||
+				(dynamicsKey
+					? !keyOnMap
+					: !onMap && (busReadout || branchReadout || ctrl.activeFormulation === 'acpf')))
+	);
 	const blockEmpty = $derived(
 		!!ctrl.inspectedPoint ||
 			((mapKeyOnly || (keyOnMap && !dynamicsSelection && !busReadout && !branchReadout)) &&
-				(onMap || ctrl.activeFormulation !== 'acpf'))
+				(onMap || ctrl.activeFormulation !== 'acpf')) ||
+			(!displayControls && !selectionShown)
 	);
 
 	/** The case list failed to load: a case file still opens. */
@@ -180,7 +201,7 @@
 			{:else if !onMap && (busReadout || branchReadout || ctrl.activeFormulation === 'acpf')}
 				<SelectionDetails />
 			{/if}
-			{#if !mapKeyOnly && !keyOnMap && !dynamicsKey && !dynamicsSelection && !ctrl.inspectedPoint}
+			{#if displayControls && !mapKeyOnly && !keyOnMap && !dynamicsKey && !dynamicsSelection && !ctrl.inspectedPoint}
 				<div class:section={busReadout || branchReadout}>
 					<DisplayControls {flowDirections} />
 				</div>
@@ -188,7 +209,7 @@
 		{/snippet}
 
 		{#if app.studyView}
-			<SavedNetworkDetails {flowDirections} />
+			<SavedNetworkDetails {flowDirections} {calculation} {solveCard} {displayControls} />
 		{:else}
 			{#if app.parsingFile}
 				<p class="dim blink">Parsing&hellip;</p>
@@ -201,7 +222,7 @@
 						<strong>{ctrl.inspectedPoint.point}</strong>
 						Rating {ctrl.inspectedPoint.ratingSet} ({ctrl.inspectedPoint.unit})
 					</p>
-				{:else}
+				{:else if solveCard}
 					<SolveCard embedded />
 				{/if}
 				{#if selectionLeads}
@@ -315,7 +336,7 @@
 					<div class="compact-key">{@render selectionBlock()}</div>
 				{/if}
 
-				{#if ctrl.activeSolvable && !layout.toolbar}
+				{#if calculation && ctrl.activeSolvable && !layout.toolbar}
 					<div class="solve-controls">
 						<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
 						<div class="learn"><LearnMoreButton /></div>

@@ -15,7 +15,8 @@
 		headerActions,
 		onopen,
 		tab,
-		badge
+		badge,
+		fitContent = false
 	}: {
 		id: string;
 		title: string;
@@ -36,6 +37,9 @@
 		tab?: boolean;
 		/** A count shown beside the tab's name. */
 		badge?: number;
+		/** Floating, the panel is no taller than its content. The height from a drag or a
+		 * resize is the most it takes. A docked panel already fits its content. */
+		fitContent?: boolean;
 	} = $props();
 	const layout = getPanelLayout();
 	onMount(() =>
@@ -54,6 +58,7 @@
 			onopen,
 			tab,
 			badge,
+			fitContent,
 			setOpen: (value) => {
 				open = value;
 			}

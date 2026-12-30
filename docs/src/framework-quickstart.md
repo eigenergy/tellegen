@@ -171,6 +171,20 @@ available and its values still update.
 `ControlPanel`, mounted in a custom shell, takes the same two settings as
 `initiallyOpen` and `followSelection`.
 
+A host that shows some of the Network panel's parts elsewhere can leave
+them out. Each of these is on by default, in `networkPanel` and as a
+`ControlPanel` prop. A section left with nothing to show is not drawn.
+
+| Setting | Part it shows |
+| --- | --- |
+| `calculation` | The calculation selector and its **Learn more** button |
+| `solveCard` | The calculation's result and progress (`SolveCard`) |
+| `displayControls` | The bus colour switch, the scales and the size key |
+
+```svelte
+<TellegenShell networkPanel={{ calculation: false, solveCard: false }} />
+```
+
 The provider owns the controller and its cases. Unmounting it disposes the
 controller, which frees every case's browser Study and multiconductor session
 in the engine worker, so a provider that should keep its cases across pages
@@ -339,6 +353,17 @@ longer offered.
 `solveBackendLabel(case.solveBackend)` identifies the solver used for the displayed calculation,
 for example `POUNCE (WebAssembly)`.
 
+`CalculationSettings` shows the options of the calculation for the active
+case, or for its `currentCase`, and applies a change at once. Below them a
+status line reports the run. With `runStatus={false}` it leaves out the
+run's progress, its Stop or Cancel, and a failed run's message, for a host
+that reports the run itself. A transmission case names a calculation that
+failed in `failedCalculation`. It still shows settings not applied yet, a
+calculation unavailable for the case and settings the engine rejects before
+the run. A calculation with no options and no status renders nothing. Its padding and
+bottom margin are `--tellegen-calculation-padding` (default 0) and
+`--tellegen-calculation-margin` (default 16px).
+
 <a id="frontend-package-custom-shells"></a>
 
 ### Custom shells
@@ -401,6 +426,12 @@ Use the optional `tabLabel` on `PanelFrame` to shorten long titles in the
 toolbar. For example, `title="Saved studies" tabLabel="Saved"` keeps the full
 name in the command palette and the accessible label. The strip scrolls
 independently of the panel controls.
+
+A floating panel takes the height it was given, from a drag, a resize or
+its default. With `fitContent` a floating panel ends where its content
+does, and that height is the most it takes. A docked panel always fits its
+content. The layout is saved in `localStorage` under `PANEL_LAYOUT_KEY`. A
+host that clears its own saved preferences can remove that key too.
 
 When a panel closes, focus moves to its toolbar button. Without the toolbar,
 focus goes back to the control that had focus when the panel opened. If there
