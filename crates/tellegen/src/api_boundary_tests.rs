@@ -178,15 +178,7 @@ fn deenergizing_an_island_preserves_the_other_transformers_star_and_windings() {
 
     // The idle unit has no rows. The unsupplied island owns star 7 and
     // windings 7–9 in the input topology, even after the solve drops it.
-    for formulation in [
-        "dcopf",
-        #[cfg(feature = "sensitivity")]
-        "dcpf",
-        #[cfg(feature = "sensitivity")]
-        "acpf",
-        #[cfg(feature = "conic")]
-        "socwr",
-    ] {
+    let check = |formulation: &str| {
         let response = solved(&module, &format!(r#"{{"formulation":"{formulation}"}}"#));
         let ids = |table: &str, key: &str| {
             response[table]
@@ -203,7 +195,15 @@ fn deenergizing_an_island_preserves_the_other_transformers_star_and_windings() {
             [1, 2, 3, 10, 11, 12],
             "{formulation}"
         );
+    };
+    check("dcopf");
+    #[cfg(feature = "sensitivity")]
+    {
+        check("dcpf");
+        check("acpf");
     }
+    #[cfg(feature = "conic")]
+    check("socwr");
 }
 
 #[test]

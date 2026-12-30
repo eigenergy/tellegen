@@ -1363,6 +1363,77 @@ mod tests {
     }
 
     #[cfg(feature = "sensitivity")]
+    #[test]
+    fn from_dynamic_module_with_default_options_matches_new_with_options() {
+        let network = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        let plain_module = powerio::PioModule::new(powerio::PioValue::BalancedNetwork(network));
+        let plain_json = crate::ir::serialize_module(&plain_module).unwrap();
+
+        // Plain DC OPF case must not acquire a calculation_settings extension on save.
+        let from_json = crate::Study::new_with_options(
+            &plain_json,
+            crate::Problem::DcOpf,
+            crate::StudyOptions::default(),
+        )
+        .unwrap();
+        let from_dynamic = crate::Study::from_dynamic_module_with_options(
+            plain_module,
+            crate::Problem::DcOpf,
+            crate::StudyOptions::default(),
+        )
+        .unwrap();
+        assert!(from_json.calculation_options().is_empty());
+        assert!(from_dynamic.calculation_options().is_empty());
+        let saved_json =
+            crate::ir::deserialize_module(&from_json.save_instance_module().unwrap()).unwrap();
+        let saved_dynamic =
+            crate::ir::deserialize_module(&from_dynamic.save_instance_module().unwrap()).unwrap();
+        assert!(saved_json.extensions().get(record::EXTENSION).is_none());
+        assert!(saved_dynamic.extensions().get(record::EXTENSION).is_none());
+
+        // A saved module with an unknown future_option keeps the settings_ignored notice.
+        let settings: SettingsRequest = serde_json::from_value(json!({
+            "calculation": "dcopf",
+            "overrides": {"angle_difference": false, "thermal": "rated"}
+        }))
+        .unwrap();
+        let resolved = resolve(&settings).unwrap();
+        let with_settings = crate::Study::new_with_settings(&plain_json, &settings).unwrap();
+        let mut extended: Value =
+            serde_json::from_str(&with_settings.save_instance_module().unwrap()).unwrap();
+        extended["extensions"][record::EXTENSION]["overrides"]["future_option"] = json!(3);
+        let extended_json = extended.to_string();
+        let extended_module = crate::ir::deserialize_module(&extended_json).unwrap();
+
+        let reopened_json = crate::Study::new_with_options(
+            &extended_json,
+            crate::Problem::DcOpf,
+            crate::StudyOptions::default(),
+        )
+        .unwrap();
+        let reopened_dynamic = crate::Study::from_dynamic_module_with_options(
+            extended_module,
+            crate::Problem::DcOpf,
+            crate::StudyOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(reopened_json.calculation_options(), &resolved.effective);
+        assert_eq!(reopened_dynamic.calculation_options(), &resolved.effective);
+        assert_eq!(
+            reopened_dynamic.solution().diagnostics,
+            reopened_json.solution().diagnostics
+        );
+        let ignored: Vec<_> = reopened_dynamic
+            .solution()
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == record::SETTINGS_IGNORED)
+            .collect();
+        assert_eq!(ignored.len(), 1);
+        assert!(ignored[0].message.contains("dcopf.future_option"));
+    }
+
+    #[cfg(feature = "sensitivity")]
     fn module_with_record(module: &str, calculation: &str) -> String {
         let mut value: Value = serde_json::from_str(module).unwrap();
         value["extensions"] = json!({

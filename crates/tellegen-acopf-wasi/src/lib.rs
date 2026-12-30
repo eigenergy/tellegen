@@ -6,10 +6,18 @@
 
 #![cfg(feature = "acopf")]
 
+// Unused in native builds, which keep the platform allocator.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+mod grow_alloc;
+
 use std::alloc::{alloc, dealloc, Layout};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use tellegen::{EngineError, ErrorCode};
+
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOCATOR: grow_alloc::GrowAhead = grow_alloc::GrowAhead;
 
 const PREFIX: usize = std::mem::size_of::<u32>();
 

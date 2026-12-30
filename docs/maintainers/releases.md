@@ -266,6 +266,12 @@ Unexpected skips fail those checks. The required `image` job builds and
 smoke-tests the container on affected pull requests. Deployment builds the
 image on `main`. Release workflows run their full checks.
 
+A copy of the repository, such as a private mirror, can turn on Actions and
+run these checks without publishing anything. Deployment and every release
+workflow need the repository variables `TELLEGEN_DEPLOY_ENABLED` and
+`TELLEGEN_RELEASE_ENABLED`, which a copy does not have. The documentation
+site deploys only from `eigenergy/tellegen`.
+
 Run `python3 .github/scripts/test-ci-scope.py` to compare the selection rules
 with the paths the workflows and Dockerfile read. The image job runs these
 tests when a monitored workflow changes, even when the container build can
@@ -275,7 +281,8 @@ The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
 shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engine's
 `conic` tests. It tests `tellegen-wasm` separately with
 `conic,synth,rms,rms-experimental,powerio-collections,contingency` because the
-adapter's default feature list is empty. It also builds the crates.io archive
+adapter's default feature list is empty. It runs the workspace and OPF tests
+again on a 64-bit ARM runner. It also builds the crates.io archive
 with the [crate packaging command](#crate).
 
 The JavaScript jobs install dependencies from the root lockfile. CI checks and packs

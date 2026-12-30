@@ -8,11 +8,13 @@
 
 import type { EngineErrorCode } from "./generated/api-types.js";
 import type {
+  WasmBalancedInput,
   WasmCaseCollection,
   WasmDistributionSession,
   WasmMcInput,
   WasmMcPfSession,
   WasmModule,
+  WasmRetainedBalancedIngest,
   WasmRetainedIngest,
   WasmStudy,
   WasmSynthSession,
@@ -57,7 +59,15 @@ export type EngineRequest =
   /** With `input`, a multiconductor module stays in the engine under that
    * handle and the payload carries no `module_json`. */
   | { op: "ingest_json_drop"; bytes: Uint8Array; input?: number }
-  | { op: "ingest_case"; bytes: Uint8Array; format: string; layer?: string }
+  /** With `input`, a balanced module stays in the engine under that handle
+   * and the payload carries no `module_json`. */
+  | { op: "ingest_case"; bytes: Uint8Array; format: string; layer?: string; input?: number }
+  | { op: "balanced_input_apply_geo"; input: number; output: number; layer: string }
+  | { op: "balanced_input_apply_layout"; input: number; output: number; coords: string; kind: string }
+  | { op: "balanced_input_apply_display_geo"; input: number; output: number; bytes: Uint8Array }
+  | { op: "balanced_input_extract_geo"; input: number }
+  | { op: "balanced_input_module_json"; input: number }
+  | { op: "balanced_input_free"; input: number }
   | { op: "ingest_dist_case"; text: string; format: string }
   | {
       op: "ingest_dist_case_bytes";
@@ -131,6 +141,13 @@ export type EngineRequest =
       settings?: string;
       study: number;
       module_json: string;
+      formulation: string;
+    }
+  | {
+      op: "study_from_input";
+      settings?: string;
+      study: number;
+      input: number;
       formulation: string;
     }
   | {
@@ -296,6 +313,8 @@ export interface EngineHandles {
   savedDocument?: WasmModule["SavedStudySession"]["prototype"];
   collections: Map<number, WasmCaseCollection>;
   studies: Map<number, WasmStudy>;
+  /** Parsed balanced modules kept for geo updates and studies. */
+  balancedInputs: Map<number, WasmBalancedInput>;
   mcPfSessions: Map<number, WasmMcPfSession>;
   /** Parsed multiconductor modules kept for calculations. */
   mcInputs: Map<number, WasmMcInput>;
@@ -308,6 +327,7 @@ export function emptyHandles(): EngineHandles {
   return {
     collections: new Map(),
     studies: new Map(),
+    balancedInputs: new Map(),
     mcPfSessions: new Map(),
     mcInputs: new Map(),
     distributionSessions: new Map(),
@@ -357,11 +377,29 @@ export function runRequest(
       throw new Error(`unknown multiconductor input handle ${handle}`);
     return input;
   };
+  const balancedInput = (handle: number): WasmBalancedInput => {
+    const input = handles.balancedInputs.get(handle);
+    if (!input)
+      throw new Error(`unknown balanced input handle ${handle}`);
+    return input;
+  };
   // Keep the ingest's module under the caller's handle and answer its payload.
   const retain = (ingest: WasmRetainedIngest, handle: number): string => {
     try {
       const input = ingest.take_input();
       if (input) handles.mcInputs.set(handle, input);
+      return ingest.take_payload();
+    } finally {
+      ingest.free();
+    }
+  };
+  const retainBalanced = (
+    ingest: WasmRetainedBalancedIngest,
+    handle: number,
+  ): string => {
+    try {
+      const input = ingest.take_input();
+      if (input) handles.balancedInputs.set(handle, input);
       return ingest.take_payload();
     } finally {
       ingest.free();
@@ -451,7 +489,35 @@ export function runRequest(
         ? mod.ingest_json_drop(req.bytes)
         : retain(mod.ingest_json_drop_retained(req.bytes), req.input);
     case "ingest_case":
-      return mod.ingest_case(req.bytes, req.format, req.layer);
+      return req.input === undefined
+        ? mod.ingest_case(req.bytes, req.format, req.layer)
+        : retainBalanced(
+            mod.ingest_case_retained(req.bytes, req.format, req.layer),
+            req.input,
+          );
+    case "balanced_input_apply_geo":
+      return retainBalanced(
+        balancedInput(req.input).apply_geo(req.layer),
+        req.output,
+      );
+    case "balanced_input_apply_layout":
+      return retainBalanced(
+        balancedInput(req.input).apply_layout(req.coords, req.kind),
+        req.output,
+      );
+    case "balanced_input_apply_display_geo":
+      return retainBalanced(
+        balancedInput(req.input).apply_display_geo(req.bytes),
+        req.output,
+      );
+    case "balanced_input_extract_geo":
+      return balancedInput(req.input).extract_geo();
+    case "balanced_input_module_json":
+      return balancedInput(req.input).module_json();
+    case "balanced_input_free":
+      handles.balancedInputs.get(req.input)?.free();
+      handles.balancedInputs.delete(req.input);
+      return null;
     case "ingest_dist_case":
       return mod.ingest_dist_case(req.text, req.format);
     case "ingest_dist_case_bytes":
@@ -615,6 +681,17 @@ export function runRequest(
         req.settings
           ? mod.Study.with_settings(req.module_json, req.settings)
           : new mod.Study(req.module_json, req.formulation),
+      );
+      return null;
+    case "study_from_input":
+      handles.studies.set(
+        req.study,
+        req.settings
+          ? mod.Study.from_input_with_settings(
+              balancedInput(req.input),
+              req.settings,
+            )
+          : mod.Study.from_input(balancedInput(req.input), req.formulation),
       );
       return null;
     case "study_replace_edits":

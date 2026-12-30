@@ -34,7 +34,7 @@ fn check_bundle(name: &str, bundle: &str) {
     );
     assert_eq!(
         reference["provenance"]["bmopftools_commit"],
-        "a8b52e069bfd4a7a57434c91bc0470ac03cfdd55"
+        "521b686cbfd25c8b0985e1d920e5fa0be84f4044"
     );
     let mut case = cases[name].clone();
     legacy_bmopf::current_load_tokens(&mut case);
@@ -317,7 +317,40 @@ fn check_active_bound(name: &str, result: &McOpfResult, expected: &serde_json::V
 
 bundle_witnesses!("equipment";center_terminal_ratings=>"center_terminal_ratings",delta_wye_neutral_rating=>"delta_wye_neutral_rating",center_neutral_impedance=>"center_neutral_impedance",regulator_return_bond=>"regulator_return_bond",n_winding_core_1=>"n_winding_core_1",n_winding_core_3=>"n_winding_core_3");
 
-bundle_witnesses!("equipment";n_winding_mixed_connections=>"n_winding_mixed_connections",n_winding_two_phase_delta=>"n_winding_two_phase_delta");
+bundle_witnesses!("equipment";n_winding_mixed_connections=>"n_winding_mixed_connections",center_half_winding_rating=>"center_half_winding_rating");
+
+/// A two-terminal winding is one coil, so it cannot balance a two-phase
+/// winding coil for coil. BMOPFTools refuses the unit and so does the
+/// preparation; the case has no reference to compare against.
+#[test]
+fn an_n_winding_unit_with_unequal_phase_counts_is_refused() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("data/mc_opf/refused.json")).unwrap();
+    let mut case = cases["n_winding_two_phase_delta"].clone();
+    legacy_bmopf::current_load_tokens(&mut case);
+    legacy_bmopf::restate_in_current_conventions(&mut case);
+    let module = powerio::parse_with_options(
+        Source::from_memory("refused.bmopf.json", serde_json::to_vec(&case).unwrap()).unwrap(),
+        &ParseOptions::default().format("bmopf-json").unwrap(),
+    )
+    .unwrap();
+    let PioValue::MulticonductorNetwork(net) = module.into_value() else {
+        panic!("expected network")
+    };
+    let error = solve_mc_ac_opf_instance(
+        Arc::new(McAcOpfInstance::from_network(net).unwrap()),
+        &McOpfOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, tellegen::McOpfErrorKind::UnsupportedInput);
+    assert!(
+        error
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("different phase counts")),
+        "{error:?}"
+    );
+}
 
 fn parsed_case(input: &str, name: &str) -> powerio_dist::MulticonductorNetwork {
     let cases: serde_json::Value = serde_json::from_str(input).unwrap();
