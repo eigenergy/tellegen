@@ -186,3 +186,31 @@ fn invalid_requests_are_rejected_before_any_stage() {
     req.source = tellegen_synth::Source::Osm;
     assert!(Generator::new(req, places, None).is_err());
 }
+
+#[test]
+fn fixed_confidence_leaves_the_seeded_grid_as_it_was() {
+    // Bus confidence was once drawn from the site stage's random stream; it
+    // is now fixed by placement kind. These sums of seed 11's grid were
+    // recorded before the change: the grid is the same apart from confidence.
+    let req = common::request(common::iraq_box(), 11, Some(60));
+    let (module, report) = generate(req, common::places(), None).unwrap();
+    let net = module.value();
+    let close = |got: f64, want: f64| (got - want).abs() <= 1e-9 * want.abs();
+    let sum = |values: Vec<f64>| values.iter().sum::<f64>();
+    let x = sum(net.buses().iter().map(|b| b.location.unwrap().x).collect());
+    let y = sum(net.buses().iter().map(|b| b.location.unwrap().y).collect());
+    let reactance = sum(net.branches().iter().map(|b| b.x).collect());
+    let capacity = sum(net.generators().iter().map(|g| g.pmax).collect());
+    assert_eq!((net.buses().len(), net.branches().len()), (60, 105));
+    assert!(close(x, 2710.8900359023996), "{x}");
+    assert!(close(y, 2044.7024547365459), "{y}");
+    assert!(close(reactance, 7.587804814691381), "{reactance}");
+    assert!(close(capacity, 35103.27738444602), "{capacity}");
+    for bus in &report.elements.as_ref().unwrap().buses {
+        let want = match bus.place {
+            Some(_) => tellegen_synth::site::ANCHORED_CONFIDENCE,
+            None => tellegen_synth::site::INFILL_CONFIDENCE,
+        };
+        assert_eq!(bus.confidence, want, "{}", bus.name);
+    }
+}

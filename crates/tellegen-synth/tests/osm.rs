@@ -27,14 +27,16 @@ fn request(islands: OsmIslands) -> SynthRequest {
 #[test]
 fn reinforcement_is_synthetic_conserves_demand_and_plans_reactive_support_at_dispatch() {
     let mut req = request(OsmIslands::Connect);
-    req.demand = DemandSpec::TotalMw { mw: 3000.0 };
+    req.demand = DemandSpec::TotalMw { mw: 3300.0 };
     req.osm.as_mut().unwrap().reinforce = true;
     // Concentrate ample generation at one plant: feasibility must come from
     // modelling the intervening circuits, not from adding active generation.
-    let document = FIXTURE.replace("600 MW", "3000 MW");
+    // The 110 kV cable from A takes part of the plant's output, so the 380 kV
+    // line out of A needs a second circuit only above about 3000 MW.
+    let document = FIXTURE.replace("600 MW", "3300 MW");
     let (module, report) = generate(req, common::places(), Some(document)).unwrap();
     let net = module.value();
-    assert!((net.loads().iter().map(|l| l.p).sum::<f64>() - 3000.0).abs() < 1e-6);
+    assert!((net.loads().iter().map(|l| l.p).sum::<f64>() - 3300.0).abs() < 1e-6);
     assert_eq!(
         report.dc_opf.as_ref().unwrap().status,
         SolveOutcome::Optimal
@@ -68,6 +70,15 @@ fn reinforcement_is_synthetic_conserves_demand_and_plans_reactive_support_at_dis
         .warnings
         .iter()
         .any(|w| w.code == "osm_synthetic_reinforcement"));
+    assert_eq!(count(&report, "reinforcement_branches"), added.len() as u64);
+    assert_eq!(
+        count(&report, "mapped_branches"),
+        elements
+            .branches
+            .iter()
+            .filter(|a| a.source == tellegen_synth::report::ElementSource::Osm && !a.is_hvdc)
+            .count() as u64
+    );
     assert_eq!(report.planning.as_ref().unwrap().promoted_buses, 0);
     assert_eq!(report.planning.as_ref().unwrap().filler_circuits, 0);
 }
@@ -129,19 +140,33 @@ fn the_fixture_maps_to_a_grid_that_solves() {
     assert!(net.buses().iter().all(|b| b.base_kv >= 110.0));
     assert_eq!(net.hvdc().len(), 1);
 
-    // The parallel 110 kV line and cable between A and D aggregate: 1 + 6/3 circuits.
+    // The 110 kV line and the parallel cable between A and D are built
+    // differently, so they stay two corridors: the line with one circuit and
+    // the cable with 6/3 = 2.
     let elements = report.elements.as_ref().unwrap();
-    let ad: Vec<_> = elements
-        .branches
-        .iter()
-        .filter(|b| b.osm_ids.contains(&305))
-        .collect();
-    assert_eq!(ad.len(), 3);
-    assert!(ad.iter().all(|b| b.osm_ids.contains(&311)));
-    assert!(ad.iter().all(|b| b.circuits == 3));
-    let mut ad_index: Vec<u32> = ad.iter().map(|b| b.circuit_index).collect();
-    ad_index.sort_unstable();
-    assert_eq!(ad_index, [1, 2, 3]);
+    let corridor = |way: i64| -> Vec<_> {
+        elements
+            .branches
+            .iter()
+            .filter(|b| b.osm_ids == [way])
+            .map(|b| (b.circuits, b.circuit_index))
+            .collect()
+    };
+    assert_eq!(corridor(305), [(1, 1)]);
+    let mut cable = corridor(311);
+    cable.sort_unstable();
+    assert_eq!(cable, [(2, 1), (2, 2)]);
+    assert_eq!(count(&report, "cable_sections"), 1);
+    // Every mapped AC branch is one circuit whose count came from one rule:
+    // three from `circuits` tags (301-302 and the two on 303), two from the
+    // cable's `cables=6`, and four by default.
+    assert_eq!(count(&report, "circuits_from_tag"), 3);
+    assert_eq!(count(&report, "circuits_from_cables"), 2);
+    assert_eq!(count(&report, "circuits_default"), 4);
+    assert_eq!(count(&report, "mapped_branches"), 9);
+    assert_eq!(count(&report, "reinforcement_branches"), 0);
+    assert_eq!(count(&report, "line_voltage_tagged"), 10);
+    assert_eq!(count(&report, "line_voltage_untagged"), 1);
     assert!(common::check_circuit_annotations(net, &report) > 0);
     let hvdc: Vec<_> = elements.branches.iter().filter(|b| b.is_hvdc).collect();
     assert_eq!(hvdc.len(), 1);

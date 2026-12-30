@@ -119,6 +119,147 @@ pub fn line_class_index(class: &LineClass) -> usize {
         .expect("class from the table")
 }
 
+/// An AC cable class: one representative XLPE cable system, three phases
+/// with copper conductors, per nominal voltage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CableClass {
+    /// Nominal class voltage, kV.
+    pub kv: f64,
+    /// Copper conductor cross-section, mm².
+    pub conductor_mm2: f64,
+    /// Positive-sequence series resistance at 90 °C, Ω/km.
+    pub r_ohm_per_km: f64,
+    /// Positive-sequence series reactance at 60 Hz, Ω/km.
+    pub x_ohm_per_km: f64,
+    /// Shunt (charging) susceptance at 60 Hz, µS/km.
+    pub b_us_per_km: f64,
+    /// Continuous rating, MVA.
+    pub thermal_mva: f64,
+}
+
+/// Underground cable classes: single-core cables laid in trefoil in the
+/// ground with cross-bonded screens.
+///
+/// source: ABB, *XLPE Land Cable Systems: User's Guide*, rev. 5
+/// (2GM 5007 GB rev5, 2010): ratings from Table 2 (45–66 kV) and Table 4
+/// (110–500 kV), copper conductors, cables in ground, trefoil formation,
+/// cross-bonded, 90 °C (ground at 20 °C, 1.0 m deep, 1.0 K·m/W); capacitance
+/// and trefoil inductance from Tables 23 (66 kV), 26 (132 kV), 28 (220 kV)
+/// and 31 (400 kV); maximum DC resistance at 20 °C from Table 20 (IEC
+/// 60228), raised to the 90 °C conductor temperature by
+/// 1 + 0.00393 × 70 = 1.275 (copper's temperature coefficient at 20 °C,
+/// IEC 60287-1-1, Table 1; skin and proximity effects, a few per cent more
+/// at these sizes, are left out). x = 2π·60·L and b = 2π·60·C from the
+/// guide's inductance and capacitance, at 60 Hz like [`LINE_CLASSES`] and
+/// the built network. Thermal MVA is
+/// √3 × kV × rated current. Each class is the smallest conductor in the
+/// guide whose rating reaches the overhead class nearest its voltage scaled
+/// to it ([`class_ratio`]), a modelling choice so an underground section
+/// does not limit the line it belongs to: 66 kV 240 mm² (540 A, against
+/// 527 A), 132 kV 500 mm² (785 A, against 753 A), 220 kV 1200 mm² (1280 A,
+/// against 1255 A); at 400 kV the largest listed, 2500 mm² (1755 A),
+/// falls short of the 2008 A.
+pub const LAND_CABLE_CLASSES: [CableClass; 4] = [
+    CableClass {
+        kv: 66.0,
+        conductor_mm2: 240.0,
+        r_ohm_per_km: 0.0961,
+        x_ohm_per_km: 0.1470,
+        b_us_per_km: 82.9,
+        thermal_mva: 61.7,
+    },
+    CableClass {
+        kv: 132.0,
+        conductor_mm2: 500.0,
+        r_ohm_per_km: 0.0467,
+        x_ohm_per_km: 0.1470,
+        b_us_per_km: 75.4,
+        thermal_mva: 179.5,
+    },
+    CableClass {
+        kv: 220.0,
+        conductor_mm2: 1200.0,
+        r_ohm_per_km: 0.0193,
+        x_ohm_per_km: 0.1433,
+        b_us_per_km: 79.2,
+        thermal_mva: 487.7,
+    },
+    CableClass {
+        kv: 400.0,
+        conductor_mm2: 2500.0,
+        r_ohm_per_km: 0.00918,
+        x_ohm_per_km: 0.1319,
+        b_us_per_km: 86.7,
+        thermal_mva: 1215.9,
+    },
+];
+
+/// Submarine cable classes: three-core cables with lead sheath and steel
+/// wire armour up to 220 kV, three single-core cables laid apart at 400 kV.
+///
+/// source: ABB, *XLPE Submarine Cable Systems: Attachment to XLPE Land
+/// Cable Systems, User's Guide*, rev. 5 (2GM 5007 sub GB rev5, 2010):
+/// ratings from Table 33 (10–90 kV three-core), Table 34 (100–300 kV
+/// three-core) and Table 36 (100–420 kV single-core, wide spacing), copper
+/// conductors, sea bed at 20 °C, 1.0 m deep, 1.0 K·m/W; capacitance and
+/// inductance from Tables 45 (66 kV), 47 (132 kV) and 49 (220 kV,
+/// three-core with lead sheath) and Table 40 (400 kV single-core).
+/// Resistance, reactance, susceptance and MVA as for
+/// [`LAND_CABLE_CLASSES`], and sizes by the same rule: 66 kV 300 mm²
+/// (530 A, against 527 A), 132 kV 800 mm² (775 A, against 753 A); at
+/// 220 kV and 400 kV the largest listed, 1000 mm² (825 A three-core, 1290 A
+/// single-core), falls short.
+pub const SUBMARINE_CABLE_CLASSES: [CableClass; 4] = [
+    CableClass {
+        kv: 66.0,
+        conductor_mm2: 300.0,
+        r_ohm_per_km: 0.0766,
+        x_ohm_per_km: 0.1395,
+        b_us_per_km: 90.5,
+        thermal_mva: 60.6,
+    },
+    CableClass {
+        kv: 132.0,
+        conductor_mm2: 800.0,
+        r_ohm_per_km: 0.0282,
+        x_ohm_per_km: 0.1357,
+        b_us_per_km: 86.7,
+        thermal_mva: 177.2,
+    },
+    CableClass {
+        kv: 220.0,
+        conductor_mm2: 1000.0,
+        r_ohm_per_km: 0.0224,
+        x_ohm_per_km: 0.1433,
+        b_us_per_km: 71.6,
+        thermal_mva: 314.4,
+    },
+    CableClass {
+        kv: 400.0,
+        conductor_mm2: 1000.0,
+        r_ohm_per_km: 0.0224,
+        x_ohm_per_km: 0.5089,
+        b_us_per_km: 60.3,
+        thermal_mva: 893.7,
+    },
+];
+
+/// The cable class of `classes` whose nominal voltage is nearest `kv` (log
+/// distance, as [`line_class_for`]), and the ratio of `kv` to it: the same
+/// cable at the bus's own voltage carries power in proportion to it.
+pub fn cable_class_for(classes: &'static [CableClass], kv: f64) -> (&'static CableClass, f64) {
+    let target = kv.max(1.0).ln();
+    let class = classes
+        .iter()
+        .min_by(|a, b| {
+            (a.kv.ln() - target)
+                .abs()
+                .total_cmp(&(b.kv.ln() - target).abs())
+        })
+        .expect("table is non-empty");
+    (class, kv / class.kv)
+}
+
 /// St. Clair loadability in multiples of SIL as a function of line length.
 ///
 /// source: Dunlop, Gutman, Marchenko, "Analytical development of loadability
@@ -538,6 +679,36 @@ mod tests {
             assert!(m >= 0.4);
             last = m;
         }
+    }
+
+    #[test]
+    fn cable_classes_follow_their_sizing_rule() {
+        // Up to 220 kV a land cable carries the overhead line nearest its
+        // voltage, as does a submarine cable up to 132 kV.
+        for c in LAND_CABLE_CLASSES[..3]
+            .iter()
+            .chain(&SUBMARINE_CABLE_CLASSES[..2])
+        {
+            let (line, ratio) = class_ratio(c.kv);
+            assert!(c.thermal_mva >= line.thermal_mva * ratio, "{} kV", c.kv);
+        }
+        for c in LAND_CABLE_CLASSES.iter().chain(&SUBMARINE_CABLE_CLASSES) {
+            let line = line_class_for(c.kv);
+            // Resistance falls as the conductor grows: 20 °C DC resistance
+            // times 1.275 is about 17.5 Ω·mm²/km (IEC 60228, class 2 copper),
+            // within the standard's rounding.
+            let rho = c.r_ohm_per_km * c.conductor_mm2 / 1.275;
+            assert!((17.0..19.0).contains(&rho), "{} kV: {rho}", c.kv);
+            // Many times an overhead line's charging; less reactance
+            // except for single cores laid wide apart.
+            assert!(c.b_us_per_km > 10.0 * line.b_us_per_km);
+            assert!(c.x_ohm_per_km < line.x_ohm_per_km || c.kv == 400.0);
+        }
+        let (class, ratio) = cable_class_for(&LAND_CABLE_CLASSES, 110.0);
+        assert_eq!((class.kv, ratio), (132.0, 110.0 / 132.0));
+        assert_eq!(cable_class_for(&LAND_CABLE_CLASSES, 33.0).0.kv, 66.0);
+        assert_eq!(cable_class_for(&SUBMARINE_CABLE_CLASSES, 500.0).0.kv, 400.0);
+        assert_eq!(cable_class_for(&SUBMARINE_CABLE_CLASSES, 150.0).0.kv, 132.0);
     }
 
     #[test]

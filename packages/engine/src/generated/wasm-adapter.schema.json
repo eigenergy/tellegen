@@ -511,7 +511,7 @@
           "type": "integer"
         },
         "circuits": {
-          "description": "Parallel circuits in this branch's corridor, this branch included;\nevery branch of a corridor carries the same count. It is the corridor\nplan's count, including any synthetic reinforcement. In OpenStreetMap\nmode the mapped circuits keep source `osm`, added parallels have source\n`synthetic`, and `osm_ids` identifies the route for both. With\n`osm.reinforce=false`, counts are the summed `circuits` tags (else\n`cables / 3`) of the joined ways. An HVDC link is one row for all circuits.",
+          "description": "Parallel circuits in this branch's corridor, this branch included;\nevery branch of a corridor carries the same count. It is the corridor\nplan's count, including any synthetic reinforcement. In OpenStreetMap\nmode the mapped circuits keep source `osm`, added parallels have source\n`synthetic`, and `osm_ids` identifies the route for both. With\n`osm.reinforce=false`, counts are the mapped counts of the joined\nways. An HVDC link is one row for all circuits.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -726,6 +726,7 @@
           "type": "number"
         },
         "confidence": {
+          "description": "A fixed value by placement kind, not estimated from data; kept only\nfor compatibility.",
           "format": "double",
           "type": "number"
         },

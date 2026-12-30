@@ -10,8 +10,9 @@
 
 use crate::electrical::generators::DraftGenerator;
 use crate::electrical::params::{
-    class_ratio, line_class_for, st_clair_loadability, transformer_class_for, SPREAD_SIGMA_HIGH,
-    SPREAD_SIGMA_LOW, TRANSFORMER_HEADROOM, TRANSFORMER_MIN_MVA,
+    cable_class_for, class_ratio, line_class_for, st_clair_loadability, transformer_class_for,
+    LAND_CABLE_CLASSES, SPREAD_SIGMA_HIGH, SPREAD_SIGMA_LOW, SUBMARINE_CABLE_CLASSES,
+    TRANSFORMER_HEADROOM, TRANSFORMER_MIN_MVA,
 };
 use crate::request::Fidelity;
 use crate::rng::Stream;
@@ -145,6 +146,80 @@ pub fn line_parameters(kv: f64, length_km: f64, spread: f64) -> (f64, f64, f64, 
     )
 }
 
+/// Per-unit parameters of a route of `length_km` that runs `cable_km` as
+/// underground cable and `submarine_km` as submarine cable, the rest
+/// overhead: the series impedances and charging of the parts add, each from
+/// its own class ([`LAND_CABLE_CLASSES`], [`SUBMARINE_CABLE_CLASSES`],
+/// [`line_parameters`]), with one impedance spread for the route. The rating
+/// is the least of the parts': a cable's thermal rating at the route's
+/// voltage (same ampacity), and for the overhead part its thermal rating and
+/// its St. Clair loadability over the overhead length. A route with no cable
+/// is [`line_parameters`].
+pub fn route_parameters(
+    kv: f64,
+    length_km: f64,
+    cable_km: f64,
+    submarine_km: f64,
+    spread: f64,
+) -> (f64, f64, f64, f64, &'static str) {
+    if cable_km <= 0.0 && submarine_km <= 0.0 {
+        return line_parameters(kv, length_km, spread);
+    }
+    let submarine_km = submarine_km.clamp(0.0, length_km);
+    let cable_km = cable_km.clamp(0.0, length_km - submarine_km);
+    // Below a millimetre the rest is rounding, not an overhead stretch.
+    let overhead_km = match length_km - cable_km - submarine_km {
+        rest if rest > 1e-6 => rest,
+        _ => 0.0,
+    };
+    let (class, ratio) = class_ratio(kv);
+    let spread = if class.kv >= 345.0 {
+        spread.powf(EHV_SPREAD_SHARE)
+    } else {
+        spread
+    };
+    let z_base = powerio::electrical::calc_impedance_base(kv, BASE_MVA).unwrap_or(f64::NAN);
+    let (land, land_ratio) = cable_class_for(&LAND_CABLE_CLASSES, kv);
+    let (sea, sea_ratio) = cable_class_for(&SUBMARINE_CABLE_CLASSES, kv);
+    let r_ohm = (class.r_ohm_per_km * overhead_km
+        + land.r_ohm_per_km * cable_km
+        + sea.r_ohm_per_km * submarine_km)
+        * spread;
+    let x_ohm = (class.x_ohm_per_km * overhead_km
+        + land.x_ohm_per_km * cable_km
+        + sea.x_ohm_per_km * submarine_km)
+        * spread;
+    let b_siemens = (class.b_us_per_km * overhead_km
+        + land.b_us_per_km * cable_km
+        + sea.b_us_per_km * submarine_km)
+        * 1e-6;
+    let mut limits: Vec<(f64, &'static str)> = Vec::new();
+    if cable_km > 0.0 {
+        limits.push((land.thermal_mva * land_ratio, "thermal"));
+    }
+    if submarine_km > 0.0 {
+        limits.push((sea.thermal_mva * sea_ratio, "thermal"));
+    }
+    if overhead_km > 0.0 {
+        limits.push((class.thermal_mva * ratio, "thermal"));
+        limits.push((
+            class.sil_mw * ratio * ratio * st_clair_loadability(overhead_km),
+            "loadability",
+        ));
+    }
+    let (rate, basis) = limits
+        .into_iter()
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("a route has a part");
+    (
+        r_ohm / z_base,
+        x_ohm / z_base,
+        b_siemens * z_base,
+        rate,
+        basis,
+    )
+}
+
 /// Per-unit transformer impedance on `BASE_MVA` for a unit of `mva`.
 pub fn transformer_impedance(mva: f64) -> (f64, f64) {
     let class = transformer_class_for(mva);
@@ -222,7 +297,8 @@ pub fn design_circuits(
             };
             let kv = buses[hi].base_kv;
             let transformer = steps_down(c);
-            let (r, x, b, rate, basis) = line_parameters(kv, c.length_km, draw.spread);
+            let (r, x, b, rate, basis) =
+                route_parameters(kv, c.length_km, c.cable_km, c.submarine_km, draw.spread);
             let mut design = CircuitDesign {
                 from: hi,
                 to: lo,
@@ -356,6 +432,37 @@ mod tests {
             (rate - (180.0 * r).min(50.0 * r * r * st_clair_loadability(10.0))).abs() < 1e-9,
             "{rate}"
         );
+    }
+
+    #[test]
+    fn cable_routes_add_their_parts_and_take_the_least_rating() {
+        // No cable: the overhead line, bit for bit.
+        assert_eq!(
+            route_parameters(230.0, 80.0, 0.0, 0.0, 1.1),
+            line_parameters(230.0, 80.0, 1.1)
+        );
+        // All land cable at 132 kV: the class's own figures.
+        let z = 132.0 * 132.0 / BASE_MVA;
+        let cable = &LAND_CABLE_CLASSES[1];
+        let (r, x, b, rate, basis) = route_parameters(132.0, 20.0, 20.0, 0.0, 1.0);
+        assert!((r - cable.r_ohm_per_km * 20.0 / z).abs() < 1e-12);
+        assert!((x - cable.x_ohm_per_km * 20.0 / z).abs() < 1e-12);
+        assert!((b - cable.b_us_per_km * 20.0 * 1e-6 * z).abs() < 1e-12);
+        assert_eq!((rate, basis), (cable.thermal_mva, "thermal"));
+        // Against the overhead line: less reactance, far more charging.
+        let (_, x_line, b_line, _, _) = line_parameters(132.0, 20.0, 1.0);
+        assert!(x < x_line && b > 10.0 * b_line);
+        // Half underground: the impedances add and the rating is the
+        // least of the cable's and the overhead part's.
+        let (_, x_half, b_half, rate, _) = route_parameters(132.0, 20.0, 10.0, 0.0, 1.0);
+        assert!((x_half - (x + x_line) / 2.0).abs() < 1e-12);
+        assert!((b_half - (b + b_line) / 2.0).abs() < 1e-12);
+        let (_, _, _, overhead, _) = line_parameters(132.0, 10.0, 1.0);
+        assert!((rate - cable.thermal_mva.min(overhead)).abs() < 1e-9);
+        // A submarine cable takes the submarine class at the route's voltage.
+        let sea = &SUBMARINE_CABLE_CLASSES[2];
+        let (_, _, _, rate, _) = route_parameters(230.0, 50.0, 0.0, 50.0, 1.0);
+        assert!((rate - sea.thermal_mva * 230.0 / 220.0).abs() < 1e-9);
     }
 
     #[test]

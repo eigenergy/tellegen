@@ -19,7 +19,7 @@ it("serves New Zealand's full OSM demand with disclosed reinforcement in the bro
   expect(repaired.stats?.total_load_mw).toBeCloseTo(original.stats!.total_load_mw, 6);
   expect(repaired.stats?.total_load_mw).toBeGreaterThan(6500);
   expect(repaired.stats?.total_generation_capacity_mw).toBeCloseTo(original.stats!.total_generation_capacity_mw, 6);
-  expect(repaired.elements?.buses).toHaveLength(417);
+  expect(repaired.elements?.buses).toHaveLength(415);
   expect(repaired.elements?.branches.some((b) => b.source === "synthetic" && !b.is_transformer)).toBe(true);
   expect(repaired.warnings.some((w) => w.code === "osm_synthetic_reinforcement")).toBe(true);
   expect(repaired.context?.voltage_country).toBe("NZL");

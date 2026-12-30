@@ -787,6 +787,16 @@ impl Generator {
                 extra["synthetic_reinforcement"] = serde_json::json!(synthetic);
             }
             counts.insert("synthetic_circuits".into(), added as u64);
+            let mapped = built
+                .annotations
+                .branches
+                .iter()
+                .filter(|a| a.source == crate::report::ElementSource::Osm && !a.is_hvdc)
+                .count();
+            if let Some(osm) = self.state.osm.as_mut() {
+                osm.counts.mapped_branches = mapped;
+                osm.counts.reinforcement_branches = added;
+            }
             if added > 0 || generators.iter().any(|g| g.condenser) {
                 warnings.push(Warning::new(
                     "osm_synthetic_reinforcement",

@@ -37,9 +37,12 @@ use crate::geom::KM_PER_DEGREE;
 /// the region crosses the antimeridian (split at ±180°). Each query fetches
 /// substations, lines and cables, plants, generators rated in MW or GW (the
 /// rooftop units, most of them, are left out), and converters, with centres
-/// for areas and full geometry for lines. The box is the
-/// region's frame widened by the OSM clip buffer, so infrastructure the clip
-/// keeps is fetched.
+/// for areas and full geometry for lines. It also fetches, with their
+/// members but no geometry, the circuit relations the fetched lines belong
+/// to: `power=circuit` and the older `route=power`, naming a line directly
+/// or through a `power=line_section` relation, which come too. The box is
+/// the region's frame widened by the OSM clip buffer, so infrastructure the
+/// clip keeps is fetched.
 pub fn overpass_queries(request: &SynthRequest) -> Result<Vec<String>, SynthError> {
     let shape = RegionShape::from_geometry(&request.region.geometry).map_err(SynthError::Region)?;
     let buffer_km = request
@@ -114,7 +117,9 @@ fn overpass_ql(bbox: &BBox) -> String {
          (\n  way[\"power\"=\"line\"]{b};\n  way[\"power\"=\"cable\"]{b};\n)->.lines;\n\
          (\n  node[\"power\"=\"plant\"]{b};\n  way[\"power\"=\"plant\"]{b};\n  relation[\"power\"=\"plant\"]{b};\n  node[\"power\"=\"generator\"][\"generator:output:electricity\"~\"[0-9] *[mg]w\",i]{b};\n  way[\"power\"=\"generator\"][\"generator:output:electricity\"~\"[0-9] *[mg]w\",i]{b};\n)->.plants;\n\
          (\n  node[\"power\"=\"converter\"]{b};\n  way[\"power\"=\"converter\"]{b};\n  relation[\"power\"=\"converter\"]{b};\n)->.converters;\n\
-         .subs out center tags;\n.lines out geom tags;\n.plants out center tags;\n.converters out center tags;\n"
+         relation(bw.lines)[\"power\"=\"line_section\"]->.sections;\n\
+         (\n  relation(bw.lines)[\"power\"=\"circuit\"];\n  relation(br.sections)[\"power\"=\"circuit\"];\n  relation(bw.lines)[\"route\"=\"power\"];\n)->.circuits;\n\
+         .subs out center tags;\n.lines out geom tags;\n.plants out center tags;\n.converters out center tags;\n.sections out body;\n.circuits out body;\n"
     )
 }
 
@@ -131,6 +136,13 @@ mod tests {
         assert!(q[0].starts_with("[out:json][timeout:60];"));
         assert!(q[0].contains("way[\"power\"=\"line\"](36.85"));
         assert!(q[0].contains(".lines out geom tags;"));
+        // The circuit relations of the lines in both forms, directly or
+        // through their line sections, with their members.
+        assert!(q[0].contains("relation(bw.lines)[\"power\"=\"line_section\"]->.sections;"));
+        assert!(q[0].contains("relation(bw.lines)[\"power\"=\"circuit\"];"));
+        assert!(q[0].contains("relation(bw.lines)[\"route\"=\"power\"];"));
+        assert!(q[0].contains("relation(br.sections)[\"power\"=\"circuit\"];"));
+        assert!(q[0].ends_with(".sections out body;\n.circuits out body;\n"));
         assert!(q[0].contains(
             "node[\"power\"=\"generator\"][\"generator:output:electricity\"~\"[0-9] *[mg]w\",i](36.85"
         ));
