@@ -1,5 +1,11 @@
 # @tellegen/engine
 
+## 0.12.4
+
+### Patch Changes
+
+- [#776](https://github.com/eigenergy/tellegen/pull/776) [`ea65fc5`](https://github.com/eigenergy/tellegen/commit/ea65fc50f1ef68a06163e108ca6d5bc16ef5dcad) Thanks [@samtalki](https://github.com/samtalki)! - Synthetic grids, OpenStreetMap mode: a line's circuit count comes from its `circuits` tag, else its voltage list, else its circuit relations (`power=circuit` or `route=power`), else `cables / 3`. Railway lines at 16.7 Hz, busbars and bays are left out. Cables get underground and submarine cable parameters. The report counts what each rule did. Bus `confidence` is a fixed value by placement kind. Grids generated from OpenStreetMap can change.
+
 ## 0.12.3
 
 ### Patch Changes
