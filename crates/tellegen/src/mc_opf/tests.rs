@@ -1062,6 +1062,31 @@ fn opt_in_profiling_preserves_the_solution() {
     assert!(p.evaluations["jacobian"] > 0);
 }
 
+#[test]
+fn inner_refinement_is_on_unless_asked_and_does_not_change_the_answer() {
+    let on = McOpfOptions::default();
+    assert!(on.inner_refinement);
+    let off: McOpfOptions = serde_json::from_str(r#"{"inner_refinement": false}"#).unwrap();
+    assert!(!off.inner_refinement);
+    // Only the request to switch it off reaches the solver.
+    let run = McRun::new(None);
+    assert!(!run.pounce_options(&on).contains("feral_refine"));
+    assert!(run.pounce_options(&off).contains("feral_refine no\n"));
+
+    let input = instance(rich_network());
+    let refined = solve_mc_ac_opf_instance(input.clone(), &on).unwrap();
+    let plain = solve_mc_ac_opf_instance(input, &off).unwrap();
+    let scale = refined.solution.objective().abs().max(1.0);
+    near(
+        refined.solution.objective(),
+        plain.solution.objective(),
+        1e-9 * scale,
+    );
+    // The saved report keeps the choice.
+    let read = McOpfResult::from_module_json(&plain.to_module_json().unwrap()).unwrap();
+    assert!(!read.options.inner_refinement);
+}
+
 /// A transformer row with no voltage term is a current balance: its residual
 /// is in amperes and leaves the voltage residuals alone.
 #[test]

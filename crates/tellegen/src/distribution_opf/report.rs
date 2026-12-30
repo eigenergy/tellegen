@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(tag = "calculation", rename_all = "snake_case", deny_unknown_fields)]
-enum Request {
+pub(super) enum Request {
     Inspect {},
     McLinearOpf {
         #[serde(default)]
