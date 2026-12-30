@@ -52,12 +52,7 @@ export interface SvgView {
 		count: number;
 		radius: number;
 	} | null;
-	markers?: {
-		position: ArrayLike<number>;
-		radius: number;
-		fill?: string;
-		stroke?: string;
-	}[];
+	markers?: { position: ArrayLike<number>; radius: number; fill?: string; stroke?: string }[];
 	glyphs?: SvgGlyph[];
 	texts?: SvgText[];
 	title: TitleBlock;

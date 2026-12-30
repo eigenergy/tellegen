@@ -50,9 +50,7 @@ describe('bus colour scale', () => {
 	});
 
 	it('draws the map’s exact demand steps, including the nonpositive swatch', () => {
-		const values = [-2, 0, 20, 80, 100, 120, 160, 580].map((value) => ({
-			value
-		}));
+		const values = [-2, 0, 20, 80, 100, 120, 160, 580].map((value) => ({ value }));
 		for (const theme of ['light', 'dark'] as const) {
 			const scale = busColorScale({ mode: 'demand', label: 'Demand', unit: 'MW', values }, theme)!;
 			expect(scale.gradient).not.toBe(scalarGradient('demand', theme));

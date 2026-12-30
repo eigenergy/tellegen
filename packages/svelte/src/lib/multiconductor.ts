@@ -218,10 +218,7 @@ function withRoutes(view: MultiView, layer?: string): MultiView {
 	}
 	return {
 		...view,
-		edges: view.edges.map((edge) => ({
-			...edge,
-			path: routes.get(edge.id) ?? edge.path
-		}))
+		edges: view.edges.map((edge) => ({ ...edge, path: routes.get(edge.id) ?? edge.path }))
 	};
 }
 

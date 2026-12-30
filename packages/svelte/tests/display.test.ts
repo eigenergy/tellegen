@@ -48,10 +48,7 @@ describe('demand display', () => {
 	});
 
 	it('has nothing to show before a result', () => {
-		const unsolved = {
-			...solvedCase(),
-			solution: null
-		} as unknown as SolvableCase;
+		const unsolved = { ...solvedCase(), solution: null } as unknown as SolvableCase;
 		expect(displayMetaFor(unsolved)).toEqual([]);
 		expect(displaySeriesFor(unsolved, 'demand')).toEqual([]);
 	});

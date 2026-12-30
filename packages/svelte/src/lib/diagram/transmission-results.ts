@@ -176,12 +176,7 @@ export function flowSummary(
 		reportedCount: flagged || peak ? limits.size : null,
 		overloaded: (flow: Pick<SolutionFlow, 'branch' | 'loading'>) => over.has(flow.branch),
 		peak,
-		stats: {
-			voltage,
-			losses,
-			maxLoading: peak?.loading ?? null,
-			overloads: over.size
-		}
+		stats: { voltage, losses, maxLoading: peak?.loading ?? null, overloads: over.size }
 	};
 }
 

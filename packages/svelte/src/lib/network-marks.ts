@@ -141,11 +141,7 @@ export function diagramStroke(
 			out: false
 		};
 	}
-	return {
-		color: [138, 137, 131, mark?.reading ? 210 : 125],
-		width: 1.6,
-		out: false
-	};
+	return { color: [138, 137, 131, mark?.reading ? 210 : 125], width: 1.6, out: false };
 }
 
 /** The mark `marks` draws on a branch, or undefined when it draws none there.
@@ -396,21 +392,11 @@ export function prepareResponse(
 	const ranked = suppliers(response, solution);
 	if (!ranked) return null;
 	const solved = new Map(solution.flows.map((f) => [f.branch, f]));
-	const lines: {
-		branch: number;
-		slope: number;
-		mw: number;
-		rating: number | null;
-	}[] = [];
+	const lines: { branch: number; slope: number; mw: number; rating: number | null }[] = [];
 	for (const { branch, value } of response.flows) {
 		const flow = solved.get(branch);
 		if (!flow || !Number.isFinite(value) || !Number.isFinite(flow.mw)) return null;
-		lines.push({
-			branch,
-			slope: value,
-			mw: flow.mw,
-			rating: statedRating(flow)
-		});
+		lines.push({ branch, slope: value, mw: flow.mw, rating: statedRating(flow) });
 	}
 	const remaining = ranked.slice(4).reduce((sum, [, slope]) => sum + slope, 0);
 	const four = ranked.slice(0, 4);
