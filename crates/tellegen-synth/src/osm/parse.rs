@@ -53,6 +53,20 @@ pub(crate) struct Element<Nodes> {
     pub geometry: Vec<Option<LatLon>>,
     #[serde(default)]
     tags: BTreeMap<String, String>,
+    /// A relation's members (`out body`).
+    #[serde(default)]
+    members: Vec<Member>,
+}
+
+/// One member of a relation.
+#[derive(Deserialize, PartialEq)]
+pub(crate) struct Member {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(rename = "ref")]
+    id: i64,
+    #[serde(default)]
+    role: String,
 }
 
 impl<Nodes> Element<Nodes> {
@@ -92,13 +106,90 @@ pub struct OsmLine {
     /// (inferred later).
     pub kv: f64,
     /// The levels the voltage tag lists, kV, highest first, with the circuits
-    /// the way carries at each ([`parse_levels`]); empty when untagged. A way
+    /// the way carries at each ([`line_circuits`]); empty when untagged. A way
     /// on shared towers (`"400000;220000"`) carries circuits at each of them.
     pub levels: Vec<(f64, u32)>,
     pub circuits: u32,
+    /// The rule that set `circuits`.
+    pub circuit_source: CircuitSource,
+    /// `power=cable`: an underground or submarine cable.
     pub is_cable: bool,
-    /// Tagged `frequency=0`: a DC line.
+    /// A cable tagged `location=underwater` (or `submarine=yes`).
+    pub is_submarine: bool,
+    /// `frequency=0` on the way or, when the way states no frequency, on
+    /// every circuit relation it is a section of: a DC line.
     pub is_dc: bool,
+}
+
+/// The rule that set a mapped way's circuit count, in the order the rules
+/// are tried ([`line_circuits`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CircuitSource {
+    /// The way's `circuits` tag.
+    Tag,
+    /// One circuit per value of the way's `voltage` tag (`66000;66000;33000`
+    /// is three circuits).
+    VoltageList,
+    /// One circuit per circuit relation the way is a section of.
+    Relation,
+    /// `cables / 3`: three conductors per three-phase AC circuit.
+    Cables,
+    /// None of the above: one circuit.
+    #[default]
+    Default,
+}
+
+impl CircuitSource {
+    pub const ALL: [CircuitSource; 5] = [
+        CircuitSource::Tag,
+        CircuitSource::VoltageList,
+        CircuitSource::Relation,
+        CircuitSource::Cables,
+        CircuitSource::Default,
+    ];
+
+    /// The OSM count key that reports the circuits this rule set.
+    pub fn count_key(self) -> &'static str {
+        match self {
+            CircuitSource::Tag => "circuits_from_tag",
+            CircuitSource::VoltageList => "circuits_from_voltage_list",
+            CircuitSource::Relation => "circuits_from_relation",
+            CircuitSource::Cables => "circuits_from_cables",
+            CircuitSource::Default => "circuits_default",
+        }
+    }
+}
+
+/// Circuits counted by each [`CircuitSource`], in [`CircuitSource::ALL`]
+/// order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CircuitSources(pub [u32; 5]);
+
+impl CircuitSources {
+    /// `circuits` circuits, all set by `source`.
+    pub fn of(source: CircuitSource, circuits: u32) -> Self {
+        let mut out = Self::default();
+        out.0[source as usize] = circuits;
+        out
+    }
+
+    pub fn total(&self) -> u32 {
+        self.0.iter().sum()
+    }
+
+    /// Add `other`, then remove circuits beyond `cap`, from the last rule in
+    /// the order backwards, as a corridor's count is capped.
+    pub fn add_capped(&mut self, other: &Self, cap: u32) {
+        for (a, b) in self.0.iter_mut().zip(other.0) {
+            *a = a.saturating_add(b);
+        }
+        let mut excess = self.total().saturating_sub(cap);
+        for a in self.0.iter_mut().rev() {
+            let cut = excess.min(*a);
+            *a -= cut;
+            excess -= cut;
+        }
+    }
 }
 
 /// A power plant or generator.
@@ -209,11 +300,31 @@ pub fn parse_document_with_limits(
         plants: Vec::new(),
         converters: Vec::new(),
     };
+    // Line ways wait for the circuit relations, which Overpass writes last.
+    let mut ways: Vec<Element<serde::de::IgnoredAny>> = Vec::new();
+    let mut circuits: Vec<CircuitRelation> = Vec::new();
+    // `power=line_section` relations: the ways each groups.
+    let mut sections: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+    let mut busbars = 0u64;
     for el in elements {
         if !seen.insert((el.kind.clone(), el.id)) {
             continue;
         }
         out.provenance.elements += 1;
+        if el.kind == "relation" {
+            let power = el.tag("power");
+            if power == "circuit" || el.tag("route") == "power" {
+                circuits.push(CircuitRelation::new(&el));
+                continue;
+            }
+            if power == "line_section" {
+                let members = el.members.iter().filter(|m| {
+                    m.kind == "way" && matches!(m.role.as_str(), "" | "line" | "section")
+                });
+                sections.insert(el.id, members.map(|m| m.id).collect());
+                continue;
+            }
+        }
         match el.tag("power") {
             "substation" => {
                 let (Some((lon, lat)), kvs) = (el.point(), parse_voltages(el.tag("voltage")))
@@ -229,27 +340,15 @@ pub fn parse_document_with_limits(
                     kvs,
                 });
             }
-            power @ ("line" | "cable") => {
-                let geometry: Vec<(f64, f64)> = el
-                    .geometry
-                    .iter()
-                    .flatten()
-                    .map(|p| (p.lon, p.lat))
-                    .collect();
-                if geometry.len() < 2 {
+            "line" | "cable" => {
+                // Busbars and bays are wiring inside a substation.
+                if matches!(el.tag("line"), "busbar" | "bay") {
+                    busbars += 1;
                     continue;
                 }
-                let (circuits, cables) = (el.tag("circuits"), el.tag("cables"));
-                let levels = parse_levels(el.tag("voltage"), circuits, cables);
-                out.lines.push(OsmLine {
-                    ids: vec![el.id],
-                    geometry,
-                    kv: levels.first().map_or(0.0, |l| l.0),
-                    levels,
-                    circuits: parse_circuits(circuits, cables),
-                    is_cable: power == "cable",
-                    is_dc: el.tag("frequency").trim() == "0",
-                });
+                if el.geometry.iter().flatten().nth(1).is_some() {
+                    ways.push(el);
+                }
             }
             power @ ("plant" | "generator") => {
                 let Some((lon, lat)) = el.point() else {
@@ -286,12 +385,56 @@ pub fn parse_document_with_limits(
             _ => {}
         }
     }
+    // The circuit relations each way is a section of, directly or through a
+    // `power=line_section` relation.
+    let mut way_circuits: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for (k, circuit) in circuits.iter().enumerate() {
+        let mut members: Vec<i64> = Vec::new();
+        for &(is_relation, id) in &circuit.sections {
+            match is_relation {
+                false => members.push(id),
+                true => members.extend(sections.get(&id).into_iter().flatten()),
+            }
+        }
+        members.sort_unstable();
+        members.dedup();
+        for id in members {
+            way_circuits.entry(id).or_default().push(k);
+        }
+    }
+    let mut traction = 0u64;
+    let mut voltage_from = [0u64; 3];
+    for el in ways {
+        let relations: Vec<&CircuitRelation> = way_circuits
+            .get(&el.id)
+            .map(|ks| ks.iter().map(|&k| &circuits[k]).collect())
+            .unwrap_or_default();
+        let Some(line) = read_line(&el, &relations) else {
+            traction += 1;
+            continue;
+        };
+        voltage_from[line.1 as usize] += 1;
+        out.lines.push(line.0);
+    }
     let counts = &mut out.provenance.counts;
     counts.insert(
         "substations_tagged".to_owned(),
         out.substations.iter().filter(|s| !s.kvs.is_empty()).count() as u64,
     );
     counts.insert("lines_tagged".to_owned(), out.lines.len() as u64);
+    counts.insert("lines_traction_dropped".to_owned(), traction);
+    counts.insert("lines_busbar_bay_dropped".to_owned(), busbars);
+    counts.insert("circuit_relations".to_owned(), circuits.len() as u64);
+    for (key, n) in [
+        "line_voltage_tagged",
+        "line_voltage_from_relation",
+        "line_voltage_untagged",
+    ]
+    .into_iter()
+    .zip(voltage_from)
+    {
+        counts.insert(key.to_owned(), n);
+    }
     counts.insert("plants_tagged".to_owned(), out.plants.len() as u64);
     counts.insert("converters_tagged".to_owned(), out.converters.len() as u64);
     Ok(out)
@@ -335,37 +478,88 @@ pub fn parse_voltages(tag: &str) -> Vec<f64> {
 /// every circuit becomes a branch row.
 pub const MAX_OSM_CIRCUITS: u32 = 12;
 
-/// The circuits a line's tags state: the `circuits` tag, else `cables / 3`
-/// (three conductors per AC circuit), between one and [`MAX_OSM_CIRCUITS`];
-/// `None` when neither parses.
-fn tagged_circuits(circuits: &str, cables: &str) -> Option<u32> {
-    if let Ok(c) = circuits.trim().parse::<u32>() {
-        return Some(c.clamp(1, MAX_OSM_CIRCUITS));
-    }
-    match cables.trim().parse::<f64>() {
-        Ok(c) if c.is_finite() => Some(((c / 3.0).round() as u32).clamp(1, MAX_OSM_CIRCUITS)),
-        _ => None,
-    }
+/// The circuits a `circuits` tag states, between one and [`MAX_OSM_CIRCUITS`].
+fn circuits_tag(circuits: &str) -> Option<u32> {
+    circuits
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .map(|c| c.clamp(1, MAX_OSM_CIRCUITS))
 }
 
-/// Circuits on a line: the circuits its tags state, else one.
+/// Circuits on a line with one voltage level or none and no circuit
+/// relation: the `circuits` tag, else `cables / 3`, else one.
 pub fn parse_circuits(circuits: &str, cables: &str) -> u32 {
-    tagged_circuits(circuits, cables).unwrap_or(1)
+    line_circuits(&[], circuits_tag(circuits), &[], cables, false).1
 }
 
 /// The levels a line's voltage tag lists, kV, highest first, with the
-/// circuits the way carries at each. A tag that lists several levels names
-/// one voltage per circuit (`380000;110000;110000` is one 380 kV and two
-/// 110 kV circuits), so the way's circuits are shared among its levels in
-/// proportion to how often each is listed. Largest remainders round the
-/// shares, ties going to the higher level, so the levels carry exactly the
-/// way's circuits, and a level whose share rounds to none is left out.
-/// Without a `circuits` or `cables` tag the way carries one circuit per
-/// listed voltage. A tag with one level gives it [`parse_circuits`]; an
-/// untagged way has no levels.
+/// circuits the way carries at each, for a way that is no circuit
+/// relation's section ([`line_circuits`]). An untagged way has no levels.
 pub fn parse_levels(voltage: &str, circuits: &str, cables: &str) -> Vec<(f64, u32)> {
-    let mut kvs: Vec<f64> = voltage_values(voltage).map(|v| v / 1000.0).collect();
-    kvs.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    let kvs: Vec<f64> = voltage_values(voltage).map(|v| v / 1000.0).collect();
+    line_circuits(&kvs, circuits_tag(circuits), &[], cables, false).0
+}
+
+/// A way's circuits, the levels they run at (kV, highest first) and the rule
+/// that counted them. The rules are tried in order:
+///
+/// 1. the `circuits` tag (`circuits`);
+/// 2. one circuit per value of a voltage tag that lists two or more
+///    (`kvs`, in tag order: `66000;66000;33000` is three circuits);
+/// 3. one circuit per circuit relation the way is a section of
+///    (`relation_kvs`, 0 for a relation that states no voltage);
+/// 4. `cables / 3` for a three-phase AC line (`cables`; OpenStreetMap no
+///    longer recommends deriving circuits from it, and it is often wrong);
+/// 5. one.
+///
+/// The voltages name one level per circuit, so the circuits are shared among
+/// the levels in proportion to how often each is listed: the way's own
+/// voltages, else those of its relations. Largest remainders round the
+/// shares, ties going to the higher level, so the levels carry exactly the
+/// way's circuits, and a level whose share rounds to none is left out. A
+/// relation that states no voltage runs at the way's.
+pub fn line_circuits(
+    kvs: &[f64],
+    circuits: Option<u32>,
+    relation_kvs: &[f64],
+    cables: &str,
+    is_dc: bool,
+) -> (Vec<(f64, u32)>, u32, CircuitSource) {
+    if let Some(c) = circuits {
+        let known: Vec<f64> = relation_kvs.iter().copied().filter(|k| *k > 0.0).collect();
+        let from = if kvs.is_empty() { &known[..] } else { kvs };
+        return (share_levels(from, c), c, CircuitSource::Tag);
+    }
+    if kvs.len() >= 2 {
+        let c = (kvs.len() as u32).min(MAX_OSM_CIRCUITS);
+        return (share_levels(kvs, c), c, CircuitSource::VoltageList);
+    }
+    let own = kvs.first().copied();
+    if !relation_kvs.is_empty() {
+        let c = (relation_kvs.len() as u32).min(MAX_OSM_CIRCUITS);
+        let from: Vec<f64> = relation_kvs
+            .iter()
+            .map(|&k| if k > 0.0 { k } else { own.unwrap_or(0.0) })
+            .filter(|k| *k > 0.0)
+            .collect();
+        return (share_levels(&from, c), c, CircuitSource::Relation);
+    }
+    let (c, source) = match cables.trim().parse::<f64>() {
+        Ok(n) if n.is_finite() && !is_dc => (
+            ((n / 3.0).round() as u32).clamp(1, MAX_OSM_CIRCUITS),
+            CircuitSource::Cables,
+        ),
+        _ => (1, CircuitSource::Default),
+    };
+    (own.map(|kv| vec![(kv, c)]).unwrap_or_default(), c, source)
+}
+
+/// Share `total` circuits among the levels `kvs` lists, in proportion to how
+/// often each is listed ([`line_circuits`]).
+fn share_levels(kvs: &[f64], total: u32) -> Vec<(f64, u32)> {
+    let mut kvs = kvs.to_vec();
+    kvs.sort_by(|a, b| b.total_cmp(a));
     // (level, times listed)
     let mut listed: Vec<(f64, u32)> = Vec::new();
     for kv in kvs {
@@ -375,13 +569,9 @@ pub fn parse_levels(voltage: &str, circuits: &str, cables: &str) -> Vec<(f64, u3
         }
     }
     if listed.len() < 2 {
-        let c = parse_circuits(circuits, cables);
-        return listed.into_iter().map(|(kv, _)| (kv, c)).collect();
+        return listed.into_iter().map(|(kv, _)| (kv, total)).collect();
     }
     let n: u32 = listed.iter().map(|l| l.1).sum();
-    let total = tagged_circuits(circuits, cables)
-        .unwrap_or(n)
-        .min(MAX_OSM_CIRCUITS);
     let mut shares: Vec<u32> = listed.iter().map(|&(_, m)| total * m / n).collect();
     let left = total - shares.iter().sum::<u32>();
     // Largest remainder first; the stable sort keeps the higher level first
@@ -397,6 +587,200 @@ pub fn parse_levels(voltage: &str, circuits: &str, cables: &str) -> Vec<(f64, u3
         .filter(|&(_, c)| c > 0)
         .map(|(&(kv, _), c)| (kv, c))
         .collect()
+}
+
+/// Where a way's voltage came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VoltageSource {
+    Way = 0,
+    Relation = 1,
+    Untagged = 2,
+}
+
+/// The kinds of system a frequency tag names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Frequency {
+    Ac,
+    /// `0`: HVDC.
+    Dc,
+    /// 16.7 Hz (16.67): a railway traction network.
+    Traction,
+}
+
+/// Each value of a frequency tag in order, `None` where one does not parse;
+/// empty for an untagged element.
+fn frequencies(tag: &str) -> Vec<Option<Frequency>> {
+    if tag.trim().is_empty() {
+        return Vec::new();
+    }
+    tag.split(';')
+        .map(|v| {
+            let v = v.trim();
+            let v = v.strip_suffix("Hz").unwrap_or(v).trim();
+            let f = v.replace(',', ".").parse::<f64>().ok()?;
+            Some(if f == 0.0 {
+                Frequency::Dc
+            } else if (f - 16.7).abs() < 0.05 {
+                Frequency::Traction
+            } else {
+                Frequency::Ac
+            })
+        })
+        .collect()
+}
+
+/// What a circuit relation (`power=circuit`, or the older `route=power`)
+/// states about the ways it runs on.
+struct CircuitRelation {
+    /// `power=circuit` rather than `route=power`.
+    current: bool,
+    /// The highest voltage it lists, kV; 0 when untagged.
+    kv: f64,
+    /// Its frequency, when every value it lists is of one kind.
+    frequency: Option<Frequency>,
+    /// Its sections: `(is a relation, id)`. A `power=line_section` relation
+    /// groups the ways of one section.
+    sections: Vec<(bool, i64)>,
+}
+
+impl CircuitRelation {
+    fn new<N>(el: &Element<N>) -> Self {
+        let current = el.tag("power") == "circuit";
+        let sections = el
+            .members
+            .iter()
+            .filter(|m| match m.kind.as_str() {
+                // `line` is the role of the older form and of early circuits.
+                "way" => matches!(m.role.as_str(), "" | "line" | "section"),
+                "relation" => current && m.role == "section",
+                _ => false,
+            })
+            .map(|m| (m.kind == "relation", m.id))
+            .collect();
+        let kinds = frequencies(el.tag("frequency"));
+        let frequency = match kinds.first() {
+            Some(&Some(f)) if kinds.iter().all(|k| *k == Some(f)) => Some(f),
+            _ => None,
+        };
+        Self {
+            current,
+            kv: parse_voltage(el.tag("voltage")),
+            frequency,
+            sections,
+        }
+    }
+}
+
+/// A line or cable way read with the circuit relations it is a section of,
+/// and where its voltage came from; `None` for a railway traction line.
+///
+/// A traction circuit is one at 16.7 Hz, on the way's frequency tag (a value
+/// per voltage when it lists as many as the voltage tag) or, when the way
+/// states none, on its relation. A way whose circuits are all traction is
+/// dropped; otherwise its traction circuits are taken out of its voltages
+/// and its `circuits` tag. `frequency=0` on the way, or on every relation
+/// when the way states none, makes a DC line. A way in both relation forms
+/// counts only its `power=circuit` relations, so a circuit mapped twice
+/// while the older form is replaced counts once.
+fn read_line<N>(
+    el: &Element<N>,
+    relations: &[&CircuitRelation],
+) -> Option<(OsmLine, VoltageSource)> {
+    let current = relations.iter().any(|r| r.current);
+    let mut relations: Vec<&CircuitRelation> = relations
+        .iter()
+        .copied()
+        .filter(|r| r.current == current)
+        .collect();
+    let mut kvs: Vec<f64> = voltage_values(el.tag("voltage"))
+        .map(|v| v / 1000.0)
+        .collect();
+    let tagged_voltage = !kvs.is_empty();
+    let rail = Some(Frequency::Traction);
+    let own = frequencies(el.tag("frequency"));
+    let tagged = el.tag("circuits").trim().parse::<u32>().ok();
+    // A `circuits` tag less its traction circuits: one per traction
+    // relation, or the traction values' share of the way's frequency list.
+    let circuits: Option<u32>;
+    let is_dc;
+    let rails: u32;
+    if own.is_empty() {
+        let (rails_of, rest): (Vec<&CircuitRelation>, Vec<&CircuitRelation>) =
+            relations.iter().copied().partition(|r| r.frequency == rail);
+        if !rails_of.is_empty() && rest.is_empty() {
+            return None;
+        }
+        for r in &rails_of {
+            if let Some(i) = kvs.iter().position(|kv| (kv - r.kv).abs() < 1e-9) {
+                kvs.remove(i);
+            }
+        }
+        rails = rails_of.len() as u32;
+        circuits = tagged.map(|c| c.saturating_sub(rails));
+        is_dc = !rest.is_empty() && rest.iter().all(|r| r.frequency == Some(Frequency::Dc));
+        relations = rest;
+    } else {
+        if own.iter().all(|f| *f == rail) {
+            return None;
+        }
+        let n = own.len() as u32;
+        rails = own.iter().filter(|f| **f == rail).count() as u32;
+        if own.len() == kvs.len() {
+            kvs = kvs
+                .into_iter()
+                .zip(&own)
+                .filter(|(_, f)| **f != rail)
+                .map(|(kv, _)| kv)
+                .collect();
+        }
+        // `voltage=380000;110000`, `frequency=50;16.7`, `circuits=4`: two
+        // of the four are traction circuits.
+        circuits = tagged.map(|c| {
+            let share = (f64::from(c) * f64::from(rails) / f64::from(n)).round();
+            c.saturating_sub(share as u32)
+        });
+        is_dc = own
+            .iter()
+            .filter(|f| **f != rail)
+            .all(|f| *f == Some(Frequency::Dc));
+        relations.retain(|r| r.frequency != rail);
+    }
+    let circuits = circuits.map(|c| c.clamp(1, MAX_OSM_CIRCUITS));
+    let relation_kvs: Vec<f64> = relations.iter().map(|r| r.kv).collect();
+    let voltage = if tagged_voltage {
+        VoltageSource::Way
+    } else if relation_kvs.iter().any(|k| *k > 0.0) {
+        VoltageSource::Relation
+    } else {
+        VoltageSource::Untagged
+    };
+    // The cables of a way with traction circuits include theirs.
+    let cables = if rails > 0 { "" } else { el.tag("cables") };
+    let (levels, circuits, circuit_source) =
+        line_circuits(&kvs, circuits, &relation_kvs, cables, is_dc);
+    let is_cable = el.tag("power") == "cable";
+    let line = OsmLine {
+        ids: vec![el.id],
+        geometry: el
+            .geometry
+            .iter()
+            .flatten()
+            .map(|p| (p.lon, p.lat))
+            .collect(),
+        kv: levels.first().map_or(0.0, |l| l.0),
+        levels,
+        circuits,
+        circuit_source,
+        is_cable,
+        is_submarine: is_cable
+            && (el
+                .tag("location")
+                .split(';')
+                .any(|v| v.trim() == "underwater")
+                || el.tag("submarine") == "yes"),
+        is_dc,
+    };
+    Some((line, voltage))
 }
 
 /// A plant or generator source tag as a fuel family; the first listed source
@@ -547,10 +931,10 @@ mod tests {
             parse_levels("380000;110000;110000", "", ""),
             [(380.0, 1), (110.0, 2)]
         );
-        // More circuits than listed voltages, from the cables.
+        // The voltage list counts the circuits before the cables do.
         assert_eq!(
             parse_levels("380000;110000;110000", "", "18"),
-            [(380.0, 2), (110.0, 4)]
+            [(380.0, 1), (110.0, 2)]
         );
         assert_eq!(
             parse_levels("400000;220000", "4", ""),
@@ -567,8 +951,11 @@ mod tests {
             parse_levels("380000;110000;110000;110000", "1", ""),
             [(110.0, 1)]
         );
-        // One level keeps the way's circuits; an untagged way has none.
-        assert_eq!(parse_levels("110000;110000", "", ""), [(110.0, 1)]);
+        // A level listed twice is two circuits; one level keeps the way's
+        // circuits; an untagged way has none.
+        assert_eq!(parse_levels("110000;110000", "", ""), [(110.0, 2)]);
+        assert_eq!(parse_levels("110000;110000", "", "3"), [(110.0, 2)]);
+        assert_eq!(parse_levels("110000", "", "6"), [(110.0, 2)]);
         assert_eq!(parse_levels("220000", "2", ""), [(220.0, 2)]);
         assert!(parse_levels("", "2", "").is_empty());
         for voltage in [
@@ -590,6 +977,238 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.lines[0].kv, 110.0);
         assert_eq!(parsed.lines[0].levels, [(110.0, 1)]);
+    }
+
+    /// A line way `id` with `tags`, two points long.
+    fn way(id: i64, tags: &str) -> String {
+        format!(
+            r#"{{"type":"way","id":{id},"geometry":[{{"lat":50.0,"lon":8.0}},{{"lat":50.1,"lon":8.2}}],"tags":{{{tags}}}}}"#
+        )
+    }
+
+    fn document(elements: &[String]) -> ParsedDocument {
+        parse_document(&format!(r#"{{"elements":[{}]}}"#, elements.join(","))).unwrap()
+    }
+
+    fn line(parsed: &ParsedDocument, id: i64) -> &OsmLine {
+        parsed
+            .lines
+            .iter()
+            .find(|l| l.ids == [id])
+            .expect("line kept")
+    }
+
+    #[test]
+    fn circuit_relations_count_the_circuits_a_way_does_not_tag() {
+        let parsed = document(&[
+            // Two circuits, one naming the way directly, one through a
+            // line section relation.
+            way(1, r#""power":"line","voltage":"220000""#),
+            r#"{"type":"relation","id":90,"tags":{"type":"power","power":"line_section"},
+                "members":[{"type":"way","ref":1,"role":""}]}"#
+                .to_owned(),
+            r#"{"type":"relation","id":91,"tags":{"type":"power","power":"circuit","voltage":"220000"},
+                "members":[{"type":"relation","ref":90,"role":"section"},{"type":"node","ref":5,"role":"substation"}]}"#
+                .to_owned(),
+            r#"{"type":"relation","id":92,"tags":{"type":"power","power":"circuit"},
+                "members":[{"type":"way","ref":1,"role":"section"},{"type":"way","ref":2,"role":"section"},
+                           {"type":"way","ref":3,"role":"section"}]}"#
+                .to_owned(),
+            // The way's own count wins over its relations.
+            way(2, r#""power":"line","voltage":"220000","circuits":"1""#),
+            // An untagged way takes its relation's voltage.
+            way(3, r#""power":"line""#),
+            // The older form: role `line`, and a circuit mapped in both
+            // forms counts once.
+            way(4, r#""power":"line","voltage":"110000""#),
+            r#"{"type":"relation","id":93,"tags":{"type":"route","route":"power","voltage":"110000"},
+                "members":[{"type":"way","ref":4,"role":"line"},{"type":"way","ref":5,"role":"line"}]}"#
+                .to_owned(),
+            r#"{"type":"relation","id":94,"tags":{"type":"route","route":"power","voltage":"110000"},
+                "members":[{"type":"way","ref":4,"role":"line"}]}"#
+                .to_owned(),
+            way(5, r#""power":"line","voltage":"110000""#),
+            r#"{"type":"relation","id":95,"tags":{"type":"power","power":"circuit","voltage":"110000"},
+                "members":[{"type":"way","ref":5,"role":"section"}]}"#
+                .to_owned(),
+        ]);
+        let one = line(&parsed, 1);
+        assert_eq!(
+            (one.circuits, one.circuit_source),
+            (2, CircuitSource::Relation)
+        );
+        assert_eq!(one.levels, [(220.0, 2)]);
+        let two = line(&parsed, 2);
+        assert_eq!((two.circuits, two.circuit_source), (1, CircuitSource::Tag));
+        // Relation 92 states no voltage: it runs at the way's, and way 3
+        // has none, so its voltage is left to inference.
+        let three = line(&parsed, 3);
+        assert_eq!((three.kv, three.circuits), (0.0, 1));
+        assert_eq!(three.circuit_source, CircuitSource::Relation);
+        let four = line(&parsed, 4);
+        assert_eq!(
+            (four.circuits, four.circuit_source),
+            (2, CircuitSource::Relation)
+        );
+        let five = line(&parsed, 5);
+        assert_eq!(
+            (five.circuits, five.circuit_source),
+            (1, CircuitSource::Relation)
+        );
+        let counts = &parsed.provenance.counts;
+        assert_eq!(counts["circuit_relations"], 5);
+        assert_eq!(counts["line_voltage_tagged"], 4);
+        assert_eq!(counts["line_voltage_untagged"], 1);
+        assert_eq!(counts["line_voltage_from_relation"], 0);
+    }
+
+    #[test]
+    fn a_way_without_a_voltage_takes_its_circuits_voltages() {
+        let parsed = document(&[
+            way(1, r#""power":"line""#),
+            r#"{"type":"relation","id":91,"tags":{"type":"power","power":"circuit","voltage":"380000"},
+                "members":[{"type":"way","ref":1,"role":"section"}]}"#
+                .to_owned(),
+            r#"{"type":"relation","id":92,"tags":{"type":"power","power":"circuit","voltage":"220000"},
+                "members":[{"type":"way","ref":1,"role":"section"}]}"#
+                .to_owned(),
+        ]);
+        let one = line(&parsed, 1);
+        assert_eq!(one.kv, 380.0);
+        assert_eq!(one.levels, [(380.0, 1), (220.0, 1)]);
+        assert_eq!(parsed.provenance.counts["line_voltage_from_relation"], 1);
+    }
+
+    #[test]
+    fn circuit_counts_follow_the_rule_order() {
+        let parsed = document(&[
+            way(
+                1,
+                r#""power":"line","voltage":"66000;66000;33000","cables":"3""#,
+            ),
+            way(2, r#""power":"cable","voltage":"110000","cables":"6""#),
+            way(3, r#""power":"line","voltage":"110000""#),
+            way(
+                4,
+                r#""power":"line","voltage":"110000;110000","circuits":"1""#,
+            ),
+            // Cables do not count the circuits of a DC line.
+            way(
+                5,
+                r#""power":"cable","voltage":"320000","frequency":"0","cables":"2""#,
+            ),
+        ]);
+        let one = line(&parsed, 1);
+        assert_eq!(
+            (one.circuits, one.circuit_source),
+            (3, CircuitSource::VoltageList)
+        );
+        assert_eq!(one.levels, [(66.0, 2), (33.0, 1)]);
+        let two = line(&parsed, 2);
+        assert_eq!(
+            (two.circuits, two.circuit_source),
+            (2, CircuitSource::Cables)
+        );
+        let three = line(&parsed, 3);
+        assert_eq!(
+            (three.circuits, three.circuit_source),
+            (1, CircuitSource::Default)
+        );
+        let four = line(&parsed, 4);
+        assert_eq!(
+            (four.circuits, four.circuit_source),
+            (1, CircuitSource::Tag)
+        );
+        let five = line(&parsed, 5);
+        assert!(five.is_dc);
+        assert_eq!(
+            (five.circuits, five.circuit_source),
+            (1, CircuitSource::Default)
+        );
+    }
+
+    #[test]
+    fn railway_traction_lines_are_dropped() {
+        let parsed = document(&[
+            way(1, r#""power":"line","voltage":"110000","frequency":"16.7""#),
+            way(2, r#""power":"line","voltage":"110000","frequency":"16.67""#),
+            // Shared towers: the traction circuit leaves, the others stay.
+            way(
+                3,
+                r#""power":"line","voltage":"220000;110000;110000","frequency":"50;50;16.7","circuits":"3""#,
+            ),
+            way(
+                7,
+                r#""power":"line","voltage":"380000;110000","frequency":"50;16.7","circuits":"4","cables":"10""#,
+            ),
+            // A way whose only circuit is a traction circuit.
+            way(4, r#""power":"line","voltage":"110000""#),
+            r#"{"type":"relation","id":91,"tags":{"type":"power","power":"circuit","voltage":"110000","frequency":"16.7"},
+                "members":[{"type":"way","ref":4,"role":"section"},{"type":"way","ref":5,"role":"section"}]}"#
+                .to_owned(),
+            // A way carrying a traction circuit and a 50 Hz one.
+            way(5, r#""power":"line","voltage":"110000;110000""#),
+            r#"{"type":"relation","id":92,"tags":{"type":"power","power":"circuit","voltage":"110000","frequency":"50"},
+                "members":[{"type":"way","ref":5,"role":"section"}]}"#
+                .to_owned(),
+            way(6, r#""power":"line","voltage":"400000","frequency":"0""#),
+        ]);
+        assert!(parsed.lines.iter().all(|l| ![1, 2, 4].contains(&l.ids[0])));
+        let three = line(&parsed, 3);
+        assert_eq!(three.levels, [(220.0, 1), (110.0, 1)]);
+        assert_eq!(
+            (three.circuits, three.circuit_source),
+            (2, CircuitSource::Tag)
+        );
+        let five = line(&parsed, 5);
+        assert_eq!(five.levels, [(110.0, 1)]);
+        assert_eq!(five.circuits, 1);
+        let six = line(&parsed, 6);
+        assert!(six.is_dc, "frequency=0 is HVDC, not traction");
+        // Two values, one of them traction: half the four circuits go.
+        let seven = line(&parsed, 7);
+        assert_eq!(seven.levels, [(380.0, 2)]);
+        assert_eq!(
+            (seven.circuits, seven.circuit_source),
+            (2, CircuitSource::Tag)
+        );
+        let counts = &parsed.provenance.counts;
+        assert_eq!(counts["lines_traction_dropped"], 3);
+        assert_eq!(counts["lines_tagged"], 4);
+    }
+
+    #[test]
+    fn busbars_and_bays_are_dropped_and_submarine_cables_marked() {
+        let parsed = document(&[
+            way(1, r#""power":"line","voltage":"220000","line":"busbar""#),
+            way(2, r#""power":"line","voltage":"220000","line":"bay""#),
+            way(3, r#""power":"cable","voltage":"220000","line":"busbar""#),
+            way(
+                4,
+                r#""power":"cable","voltage":"220000","location":"underwater""#,
+            ),
+            way(
+                5,
+                r#""power":"cable","voltage":"220000","location":"underground""#,
+            ),
+            way(6, r#""power":"line","voltage":"220000""#),
+        ]);
+        assert_eq!(parsed.provenance.counts["lines_busbar_bay_dropped"], 3);
+        assert_eq!(parsed.lines.len(), 3);
+        let four = line(&parsed, 4);
+        assert!(four.is_cable && four.is_submarine);
+        let five = line(&parsed, 5);
+        assert!(five.is_cable && !five.is_submarine);
+        assert!(!line(&parsed, 6).is_cable);
+    }
+
+    #[test]
+    fn capped_sources_keep_the_earlier_rules() {
+        let mut sources = CircuitSources::of(CircuitSource::Tag, 8);
+        sources.add_capped(&CircuitSources::of(CircuitSource::Default, 3), 12);
+        sources.add_capped(&CircuitSources::of(CircuitSource::Cables, 4), 12);
+        assert_eq!(sources.total(), 12);
+        assert_eq!(sources.0, [8, 0, 0, 4, 0]);
     }
 
     #[test]

@@ -317,13 +317,16 @@ pub fn site_hierarchical(
         } else {
             BusKind::Load
         };
+        // This draw once set the confidence; it stays so the stage's random
+        // stream, and with it every grid, is unchanged.
+        let _ = rng.uniform();
         let (confidence, annotation) = match &slot.place {
             Some(place) => (
-                0.8 + 0.12 * rng.uniform(),
+                crate::site::ANCHORED_CONFIDENCE,
                 format!("{kv} kV bus anchored on {place}"),
             ),
             None => (
-                0.55 + 0.18 * rng.uniform(),
+                crate::site::INFILL_CONFIDENCE,
                 format!("Synthetic {kv} kV substation placed by population-weighted siting"),
             ),
         };
@@ -558,6 +561,8 @@ pub fn relieve_mapped(
             circuits: 1,
             route: vec![(buses[a].lon, buses[a].lat), (buses[b].lon, buses[b].lat)],
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         });
         added += 1;
     }
@@ -1309,6 +1314,8 @@ pub fn hierarchical_topology(
                 (buses[e.1].lon, buses[e.1].lat),
             ],
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         });
     }
     for e in &edges {
@@ -1380,6 +1387,29 @@ mod tests {
         let (again, topo2) = run(600);
         assert_eq!(buses, again);
         assert_eq!(topo.corridors, topo2.corridors);
+    }
+
+    #[test]
+    fn fixed_confidence_leaves_the_random_stream_as_it_was() {
+        // Bus confidence was once a draw from the site stream; it is fixed
+        // now and the draw stays. Here some slots fall outside the region and
+        // are resampled from that stream, so a lost draw would move buses.
+        // The sums were recorded before the change.
+        let (buses, topo) = run(600);
+        let lon: f64 = buses.iter().map(|b| b.lon).sum();
+        let lat: f64 = buses.iter().map(|b| b.lat).sum();
+        let km: f64 = topo.corridors.iter().map(|c| c.length_km).sum();
+        let close = |got: f64, want: f64| (got - want).abs() <= 1e-9 * want;
+        assert_eq!((buses.len(), topo.corridors.len()), (908, 989));
+        assert!(close(lon, 40879.31428496874), "{lon}");
+        assert!(close(lat, 30820.967930937055), "{lat}");
+        assert!(close(km, 17622.602238488547), "{km}");
+        let fixed = [
+            crate::site::ANCHORED_CONFIDENCE,
+            crate::site::INFILL_CONFIDENCE,
+            0.5,
+        ];
+        assert!(buses.iter().all(|b| fixed.contains(&b.confidence)));
     }
 
     /// California is concave, and each level's triangulation spans its convex
@@ -1466,6 +1496,8 @@ mod tests {
             circuits: 1,
             route: Vec::new(),
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         };
         let mut corridors = vec![corridor(0, 1, SITE_TRANSFORMER_KM)];
         corridors.extend((1..6).map(|i| corridor(i, i + 1, 30.0)));

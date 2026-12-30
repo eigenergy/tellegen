@@ -215,10 +215,31 @@ reactance carry a seeded log-normal factor, `exp(σ·z)` with `z` clipped to
 ±3 and σ = 0.08 at high fidelity or 0.16 at low, raised to the power 0.6 from
 the 345 kV class up.
 
+Cable classes, for mapped cables in OpenStreetMap mode. XLPE cables with
+copper conductors from ABB's *XLPE Land Cable Systems: User's Guide*
+(rev. 5) and its submarine attachment: rated current, inductance and
+capacitance from the guides' tables; resistance from the 20 °C DC values
+of IEC 60228 raised to 90 °C; reactance and susceptance at 60 Hz, like the
+line classes, with the same seeded factor as the route's overhead part.
+Each is the smallest conductor listed that carries the nearest line class,
+or the largest listed:
+
+| Class kV | Cable | r Ω/km | x Ω/km | b µS/km | thermal MVA |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 66 | land, 240 mm² | 0.0961 | 0.147 | 82.9 | 61.7 |
+| 132 | land, 500 mm² | 0.0467 | 0.147 | 75.4 | 179.5 |
+| 220 | land, 1200 mm² | 0.0193 | 0.143 | 79.2 | 487.7 |
+| 400 | land, 2500 mm² | 0.0092 | 0.132 | 86.7 | 1215.9 |
+| 66 | submarine, three-core 300 mm² | 0.0766 | 0.140 | 90.5 | 60.6 |
+| 132 | submarine, three-core 800 mm² | 0.0282 | 0.136 | 86.7 | 177.2 |
+| 220 | submarine, three-core 1000 mm² | 0.0224 | 0.143 | 71.6 | 314.4 |
+| 400 | submarine, single-core 1000 mm² | 0.0224 | 0.509 | 60.3 | 893.7 |
+
 - **Voltage levels between classes.** A requested level such as 220 kV or
   34.5 kV takes the nearest class's conductors at its own voltage. Its
   thermal rating scales with the voltage (same ampacity, `S = √3 V I`), and
-  its SIL with the square (same surge impedance, `SIL = V² / Zc`).
+  its SIL with the square (same surge impedance, `SIL = V² / Zc`). Cables
+  take the nearest cable class the same way.
 - **Ratings.** A line's rating is the lesser of its thermal rating and SIL
   times the St. Clair loadability, less a seeded 0 to 5%. The loadability
   curve follows Dunlop, Gutman and Marchenko (1979): 3.0 SIL at 80 km and
@@ -388,16 +409,42 @@ count (`circuits`) and the branch's 1-based place among them
 With `source: "osm"` and an Overpass document (one, or the two halves of an
 antimeridian-crossing region), the grid is built as follows:
 
-1. Substation sites within 500 m cluster, and each voltage level at or
+1. Ways tagged `line=busbar` or `line=bay` (wiring inside a substation)
+   are left out, and so are railway traction lines: 16.7 Hz on the way's
+   `frequency` or, when the way has none, on its circuit relation. On shared
+   towers only the traction circuits are removed. `frequency=0` is HVDC.
+2. Each way gets a circuit count from the first of these that applies: its
+   `circuits` tag; the number of values in its `voltage` list
+   (`66000;66000;33000` is three circuits); the number of circuit relations
+   it belongs to; `cables / 3` on an AC line; one. Circuit relations are
+   `type=power` with `power=circuit`, naming the way as a `section` directly
+   or through a `power=line_section` relation, and the older `route=power`,
+   counted only for a way in no `power=circuit` relation. A way with no
+   voltage tag takes the voltage of its circuit relations.
+3. Substation sites within 500 m cluster, and each voltage level at or
    above 110 kV gets a bus, with a transformer between consecutive levels.
-2. Fragmented ways stitch where exactly two ends meet away from a station.
-3. Untagged voltages are inferred from the endpoints, and line ends snap to
-   the bus of their voltage within 2 km. Parallel ways aggregate into one
-   corridor.
-4. DC ways between converters become HVDC rows.
-5. Plants snap within 10 km; makeup units cover a shortfall against the
+4. Fragmented ways stitch where exactly two ends meet away from a station.
+5. Untagged voltages are inferred from the endpoints, and line ends snap to
+   the bus of their voltage within 2 km. Parallel ways of one construction
+   aggregate into one corridor; an overhead line and a cable between the
+   same buses stay two.
+6. A `power=cable` section takes the cable classes under
+   [Parameters](#parameters): submarine with `location=underwater`,
+   underground otherwise. A route that is partly cable adds the impedance
+   and charging of its parts and takes the least of their ratings.
+7. DC ways between converters become HVDC rows.
+8. Plants snap within 10 km; makeup units cover a shortfall against the
    reserve margin.
-6. The island policy applies: `connect` (default), `cut` or `keep`.
+9. The island policy applies: `connect` (default), `cut` or `keep`.
+
+The report's `provenance.osm.counts` records what was read and built:
+`line_voltage_tagged`, `line_voltage_from_relation` and
+`line_voltage_untagged` for the ways kept; `lines_traction_dropped` and
+`lines_busbar_bay_dropped`; `circuit_relations`; `cable_sections`;
+`mapped_branches` and `reinforcement_branches`; and the mapped branches by
+the rule that set their count: `circuits_from_tag`,
+`circuits_from_voltage_list`, `circuits_from_relation`,
+`circuits_from_cables` and `circuits_default`.
 
 `limits.max_bus_count` (12,000 by default) caps this mode too. When the
 mapped substation levels and converters make more buses than that, the lowest substation level
@@ -427,8 +474,8 @@ and excessive shunt banks. Shunts are labelled synthetic, with basis
 its divergent iterate, and validation still reports any remaining failure.
 
 A way's circuit count, and a corridor's mapped count, is
-capped at 12: a larger `circuits` or `cables` tag is a tagging error, and each
-circuit becomes a branch row. A network too thin to use is the typed
+capped at 12: a larger count is a tagging error, and each circuit becomes a
+branch row. A network too thin to use is the typed
 `osm_insufficient` refusal. The caller decides whether to rerun
 synthetically; the generator never switches on its own. The Overpass QL
 comes from the engine (`syntheticOverpassQueries`), so its text exists once.
