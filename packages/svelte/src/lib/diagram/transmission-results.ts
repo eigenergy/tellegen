@@ -176,16 +176,21 @@ export function flowSummary(
 		reportedCount: flagged || peak ? limits.size : null,
 		overloaded: (flow: Pick<SolutionFlow, 'branch' | 'loading'>) => over.has(flow.branch),
 		peak,
-		stats: { voltage, losses, maxLoading: peak?.loading ?? null, overloads: over.size }
+		stats: {
+			voltage,
+			losses,
+			maxLoading: peak?.loading ?? null,
+			overloads: over.size
+		}
 	};
 }
 
 /** DC power flow and DC OPF solve angles only, never voltage magnitudes. */
 export const isDc = (formulation: string) => formulation === 'dcopf' || formulation === 'dcpf';
 
-/** Alarm red (#D7261E) for a line at or over its rating; amber only for one near it. */
+/** Alarm red (#B3261E) for a line at or over its rating; amber only for one near it. */
 export function operatingLoadingColor(state: LoadingState): RGBA {
-	if (state === 'violation' || state === 'at-limit') return [215, 38, 30, 255];
+	if (state === 'violation' || state === 'at-limit') return [179, 38, 30, 255];
 	if (state === 'warning') return [210, 137, 27, 245];
 	if (state === 'normal') return [158, 153, 144, 190];
 	return [155, 150, 140, 130];

@@ -48,7 +48,10 @@ describe('demand display', () => {
 	});
 
 	it('has nothing to show before a result', () => {
-		const unsolved = { ...solvedCase(), solution: null } as unknown as SolvableCase;
+		const unsolved = {
+			...solvedCase(),
+			solution: null
+		} as unknown as SolvableCase;
 		expect(displayMetaFor(unsolved)).toEqual([]);
 		expect(displaySeriesFor(unsolved, 'demand')).toEqual([]);
 	});
@@ -64,7 +67,7 @@ describe('legend gradients', () => {
 		const options = displayMetaFor(solved);
 		const price = options.find((o) => o.mode === 'price')?.gradient;
 		const voltage = options.find((o) => o.mode === 'voltage')?.gradient;
-		expect(voltage).toMatch(/^var\(--tellegen-price-ramp, /);
+		expect(voltage).toMatch(/^var\(--tellegen-ramp, /);
 		expect(voltage).toBe(price);
 	});
 });

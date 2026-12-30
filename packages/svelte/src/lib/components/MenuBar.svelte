@@ -329,7 +329,7 @@
 				</button>
 				{#if trail[depth] === key}
 					<div
-						class="list"
+						class="list glass"
 						role="menu"
 						aria-label={item.label}
 						data-depth={depth + 1}
@@ -420,7 +420,7 @@
 				{menu.label}
 			</button>
 			{#if open === menu.id}
-				<div class="list" role="menu" aria-label={menu.label} data-depth={0} use:placeMenu>
+				<div class="list glass" role="menu" aria-label={menu.label} data-depth={0} use:placeMenu>
 					{@render rows(menu.items, 0)}
 				</div>
 			{/if}
@@ -476,10 +476,10 @@
 		width: max-content;
 		max-width: min(340px, var(--menu-room));
 		padding: 4px;
-		background: var(--surface-menu);
+		background: var(--raised);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 	}
 
 	[data-row] {

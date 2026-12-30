@@ -1741,7 +1741,7 @@
 		align-items: center;
 		padding: 5px;
 		font-size: 12px;
-		background: var(--surface-panel, var(--paper));
+		background: var(--panel, var(--panel));
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		box-shadow: var(--elev-1);
@@ -1750,8 +1750,8 @@
 	.toolbar select {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 4px 8px;
 		cursor: pointer;
@@ -1792,7 +1792,7 @@
 		font: 12px var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		color: var(--text-secondary);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 	}
@@ -1804,7 +1804,7 @@
 		font: var(--fs-label)/var(--lh-snug) var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		color: var(--text-secondary);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		box-shadow: var(--elev-1);
@@ -1821,7 +1821,7 @@
 		font: 12px var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		color: var(--text-secondary);
-		background: color-mix(in srgb, var(--paper) 80%, transparent);
+		background: color-mix(in srgb, var(--panel) 80%, transparent);
 		border-radius: var(--radius-control);
 		pointer-events: none;
 	}

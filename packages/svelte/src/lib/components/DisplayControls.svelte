@@ -106,7 +106,7 @@
 		color: var(--ink);
 	}
 	.over {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.choice {
 		display: flex;

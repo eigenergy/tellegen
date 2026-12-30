@@ -173,7 +173,7 @@
 	.economics {
 		width: 100%;
 		min-width: 0;
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		font-size: var(--fs-label);
 		line-height: var(--lh-snug);
 	}
@@ -186,7 +186,7 @@
 	}
 	.scale > span {
 		font-variant-numeric: tabular-nums;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 	}
 	strong {
@@ -198,7 +198,7 @@
 		height: 4px;
 		margin-right: 6px;
 		vertical-align: middle;
-		background: var(--red);
+		background: var(--alarm);
 	}
 	.pick {
 		margin: var(--space-2xs) 0;
@@ -264,7 +264,7 @@
 		justify-content: space-between;
 		padding: var(--space-3xs) var(--space-2xs);
 		text-align: left;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		color: var(--ink);
 		background: none;
 		border: 0;
@@ -287,8 +287,8 @@
 		padding: var(--space-2xs) var(--space-xs);
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
 		cursor: pointer;
 	}

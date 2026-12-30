@@ -145,7 +145,7 @@
 			onkeydown={onKeydown}
 		/>
 		{#if open && results.length > 0}
-			<ul id="bus-lookup-listbox" role="listbox" aria-label="Matching buses">
+			<ul class="glass" id="bus-lookup-listbox" role="listbox" aria-label="Matching buses">
 				{#each results as bus, i (bus.id)}
 					<li
 						id="bus-lookup-opt-{bus.id}"
@@ -181,7 +181,7 @@
 		border: 1px solid var(--line);
 		border-radius: var(--radius-sm, 3px);
 		backdrop-filter: blur(6px);
-		box-shadow: var(--elev-2);
+		box-shadow: var(--elev-1);
 		animation: rise var(--dur-med) var(--ease-out) both;
 	}
 
@@ -196,14 +196,14 @@
 		padding: 7px 10px;
 		font: inherit;
 		font-size: var(--fs-body);
-		background: var(--surface-control);
-		border: 1px solid var(--line);
-		border-radius: var(--radius-xs, 2px);
+		background: var(--raised);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm, 2px);
 		color: var(--ink);
 	}
 
 	input:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
 
@@ -266,8 +266,8 @@
 		list-style: none;
 		background: var(--panel);
 		border: 1px solid var(--line);
-		border-radius: var(--radius-xs, 2px);
-		box-shadow: var(--elev-menu);
+		border-radius: var(--radius-sm, 2px);
+		box-shadow: var(--elev-1);
 	}
 
 	li {
@@ -301,7 +301,7 @@
 		padding: 6px 8px;
 		background: var(--panel);
 		border: 1px solid var(--line);
-		border-radius: var(--radius-xs, 2px);
+		border-radius: var(--radius-sm, 2px);
 		box-shadow: var(--elev-1);
 		font-size: 13px;
 		margin: 4px 0 0;

@@ -96,10 +96,10 @@
 	input {
 		width: 100%;
 		box-sizing: border-box;
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 6px 8px;
 	}
@@ -114,7 +114,7 @@
 		list-style: none;
 		max-height: 260px;
 		overflow: auto;
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
@@ -137,11 +137,11 @@
 		color: var(--text-secondary);
 	}
 	.kind {
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 	.id,
 	.hint {
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		white-space: nowrap;
 	}
 	.id {
@@ -149,7 +149,7 @@
 		text-overflow: ellipsis;
 	}
 	.hint.violation {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.hint.warning {
 		color: var(--text-accent);

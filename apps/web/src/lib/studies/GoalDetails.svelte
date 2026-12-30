@@ -171,7 +171,7 @@
 	button {
 		padding: 4px 6px;
 		font: inherit;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		background: transparent;
 		border-radius: var(--radius-control);
 		cursor: pointer;
@@ -183,7 +183,7 @@
 	}
 	button:focus-visible,
 	summary:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 </style>

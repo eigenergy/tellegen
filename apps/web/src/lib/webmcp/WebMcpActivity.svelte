@@ -494,7 +494,7 @@
 	.registration-error {
 		margin: 0;
 		padding: 16px 18px;
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-size: 12px;
 	}
 	/* Every panel's empty line sits where its content would start: 16 px down, 18 px in. */
@@ -585,7 +585,7 @@
 		padding: 2px 6px;
 		border: 1px solid var(--line);
 		border-radius: 999px;
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--text-secondary);
 		font-size: 12px;
 	}
@@ -597,7 +597,7 @@
 
 	.chip-status[data-status='rejected'],
 	.chip-status[data-status='expired'] {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 
 	.phi,
@@ -624,7 +624,7 @@
 		padding: 6px 9px;
 		list-style: none;
 		border-radius: var(--radius-control);
-		background: rgb(var(--paper-rgb) / 0.55);
+		background: rgb(var(--panel-rgb) / 0.55);
 		font-size: 12px;
 	}
 
@@ -647,8 +647,8 @@
 	.reject {
 		padding: 5px 10px;
 		border: 1px solid var(--line);
-		border-radius: var(--radius-xs);
-		background: var(--surface-control);
+		border-radius: var(--radius-sm);
+		background: var(--raised);
 		color: var(--text-secondary);
 		font-size: 12px;
 		cursor: pointer;
@@ -707,7 +707,7 @@
 	}
 
 	.failed .status {
-		background: var(--red);
+		background: var(--alarm);
 	}
 
 	strong {
@@ -732,7 +732,7 @@
 	.comparison {
 		margin: 9px 0 0 16px;
 		border-radius: var(--radius-control);
-		background: rgb(var(--paper-rgb) / 0.55);
+		background: rgb(var(--panel-rgb) / 0.55);
 	}
 
 	.preview-result {
@@ -779,7 +779,7 @@
 
 	.error {
 		margin: 7px 0 0 16px;
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-size: 12px;
 		line-height: 1.45;
 	}

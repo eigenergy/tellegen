@@ -668,7 +668,7 @@
 			</svg>
 		</button>
 		<div
-			class="popover case-list"
+			class="popover case-list glass"
 			id="tellegen-case-list"
 			bind:this={caseList}
 			hidden={!caseMenuOpen}
@@ -931,7 +931,7 @@
 					</svg>
 				</button>
 				<div
-					class="popover app-list"
+					class="popover app-list glass"
 					id="tellegen-app-menu"
 					role="menu"
 					aria-label="Menu"
@@ -1186,10 +1186,10 @@
 		position: absolute;
 		top: calc(100% + 6px);
 		z-index: var(--z-menu);
-		background: var(--surface-menu);
+		background: var(--raised);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 		animation: drop var(--dur-fast) var(--ease-out);
 	}
 
@@ -1218,7 +1218,7 @@
 		display: flex;
 		align-items: stretch;
 		border-radius: var(--radius-control);
-		font-family: var(--font-condensed);
+		font-family: var(--font-narrow);
 	}
 
 	.case-chip:hover {
@@ -1275,7 +1275,7 @@
 
 	.case-remove:hover,
 	.case-remove:focus-visible {
-		color: var(--text-danger);
+		color: var(--alarm);
 		background: var(--surface-hover);
 	}
 

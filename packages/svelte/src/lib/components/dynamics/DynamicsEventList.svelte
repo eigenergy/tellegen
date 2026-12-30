@@ -139,10 +139,10 @@
 		padding: 0 10px 2px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-panel);
+		background: var(--panel);
 	}
 	li.invalid {
-		border-color: var(--red);
+		border-color: var(--alarm);
 	}
 	li .setting:last-of-type {
 		border-bottom: 0;
@@ -171,11 +171,11 @@
 	}
 	.remove:hover {
 		background: var(--surface-hover);
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.err {
 		margin: 0 0 6px;
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-size: var(--fs-label);
 	}
 	.text {

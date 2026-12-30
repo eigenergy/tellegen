@@ -44,7 +44,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions (Pointer bookkeeping only: the rows are buttons.) -->
 <div
-	class="card"
+	class="card glass"
 	style:left={right ? `${x + gap}px` : null}
 	style:right={right ? null : `${stage.width - x + gap}px`}
 	style:top={below ? `${y + gap}px` : null}
@@ -81,7 +81,7 @@
 		font: 12px var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		color: var(--text-secondary);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		box-shadow: var(--elev-1);
@@ -119,7 +119,7 @@
 		white-space: nowrap;
 	}
 	.card :global(.violation) {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.card :global(.warning) {
 		color: var(--accent);

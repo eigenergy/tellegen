@@ -129,17 +129,17 @@
 		font-family: var(--font-sans);
 	}
 	.axis {
-		stroke: var(--ink-faint);
+		stroke: var(--text-tertiary);
 		stroke-width: 1;
 	}
 	.guide {
-		stroke: var(--amber);
+		stroke: var(--caution);
 		stroke-dasharray: 3 3;
 	}
 	.tick,
 	.title {
 		fill: var(--text-secondary);
-		font-size: var(--fs-micro);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 	}
 	.pt {
@@ -147,7 +147,7 @@
 		cursor: pointer;
 	}
 	.pt.bad {
-		fill: var(--red);
+		fill: var(--alarm);
 	}
 	.pt.sel {
 		stroke: var(--ink);
@@ -156,7 +156,7 @@
 	table {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 	}
 	th {
@@ -175,7 +175,7 @@
 		white-space: nowrap;
 	}
 	td.bad {
-		color: var(--red);
+		color: var(--alarm);
 	}
 	tr.sel {
 		background: var(--accent-soft);

@@ -107,16 +107,16 @@
 		margin: 0;
 		margin-right: auto;
 		font-size: var(--fs-title);
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.headline.ok .icon {
-		color: var(--status-ok);
+		color: var(--neg);
 	}
 	.headline.warning .icon {
-		color: var(--amber);
+		color: var(--caution);
 	}
 	.headline.failure .icon {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.detail {
 		font-size: var(--fs-label);
@@ -127,8 +127,8 @@
 		padding: 1px 8px;
 		border-radius: var(--radius-full);
 		font-size: var(--fs-label);
-		background: var(--surface-chip);
-		color: var(--text-primary);
+		background: var(--raised);
+		color: var(--ink);
 	}
 	.badge.agent {
 		background: var(--agent-soft);
@@ -156,7 +156,7 @@
 		border-bottom: 1px solid var(--line);
 	}
 	.rows dt {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.rows dd {
 		margin: 0;
@@ -166,10 +166,10 @@
 		overflow-wrap: anywhere;
 	}
 	.rows dd.ok {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.rows dd.bad {
-		color: var(--red);
+		color: var(--alarm);
 		font-weight: 600;
 	}
 	details {
@@ -178,7 +178,7 @@
 	summary {
 		line-height: 28px;
 		cursor: pointer;
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.copy {
 		margin-top: 6px;
@@ -194,8 +194,8 @@
 	}
 	.raw {
 		margin: 0;
-		font-family: var(--font-mono);
-		font-size: var(--fs-control);
+		font-family: var(--font-sans);
+		font-size: var(--fs-label);
 		color: var(--text-secondary);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;

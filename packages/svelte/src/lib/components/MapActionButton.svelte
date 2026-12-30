@@ -103,7 +103,7 @@
 		cursor: default;
 	}
 	.map-action:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	/* Both labels share one grid cell, so the button is as wide as the longer. */
@@ -133,8 +133,8 @@
 		padding: 1px 5px;
 		border: 1px solid currentColor;
 		border-radius: var(--radius-sm);
-		font-family: var(--font-mono);
-		font-size: var(--fs-meta);
+		font-family: var(--font-sans);
+		font-size: var(--fs-label);
 		font-weight: 500;
 		line-height: 1.3;
 		text-align: center;

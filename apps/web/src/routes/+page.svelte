@@ -188,7 +188,7 @@
 		gap: var(--space-xs);
 		padding: 6px 10px;
 		border: 1px solid var(--line);
-		background: var(--paper);
+		background: var(--panel);
 		color: var(--ink);
 		border-radius: var(--radius-sm);
 		cursor: pointer;

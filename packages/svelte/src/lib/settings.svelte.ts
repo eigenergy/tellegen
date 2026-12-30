@@ -1,5 +1,10 @@
 import { settingsCatalog, type ResolvedSettings } from '@tellegen/engine';
 import { readModuleText } from './module-text.js';
+import {
+	DEFAULT_SEQUENTIAL_PALETTE,
+	isSequentialPaletteId,
+	type SequentialPaletteId
+} from './palette.svelte.js';
 
 export interface CaseEdits {
 	deltas: Record<number, number>;
@@ -37,6 +42,13 @@ export class UserPreferences {
 	/** Experimental features: dynamics (RMS) simulation, which is still
 	 * being validated. Off by default. */
 	experimental = $state(false);
+	/** The sequential ramp for prices, |V|, demand and water velocity. */
+	palette = $state<SequentialPaletteId>(DEFAULT_SEQUENTIAL_PALETTE);
+	/** Frosted, translucent popups over the map. Off paints them opaque. */
+	glass = $state(true);
+	/** Explanatory motion: power flowing along lines, values settling after a
+	 * solve. The operating system's reduced-motion setting turns it off too. */
+	motion = $state(true);
 	error = $state<string | null>(null);
 	revision = $state(0);
 	#storage: Storage | undefined;
@@ -65,7 +77,10 @@ export class UserPreferences {
 			busSizing: this.busSizing,
 			coloring: this.coloring,
 			zen: this.zen,
-			experimental: this.experimental
+			experimental: this.experimental,
+			palette: this.palette,
+			glass: this.glass,
+			motion: this.motion
 		};
 	}
 	update(patch: Record<string, unknown>, save = true) {
@@ -77,9 +92,11 @@ export class UserPreferences {
 						? value === 'power' || value === 'uniform'
 						: key === 'coloring'
 							? ['price', 'angle', 'voltage', 'demand'].includes(value as string)
-							: key === 'zen' || key === 'experimental'
-								? typeof value === 'boolean'
-								: false;
+							: key === 'palette'
+								? isSequentialPaletteId(value)
+								: key === 'zen' || key === 'experimental' || key === 'glass' || key === 'motion'
+									? typeof value === 'boolean'
+									: false;
 			if (!valid) throw new Error(`Invalid display preference: ${key}`);
 		}
 		if ('theme' in patch) this.theme = patch.theme as typeof this.theme;
@@ -87,6 +104,9 @@ export class UserPreferences {
 		if ('coloring' in patch) this.coloring = patch.coloring as typeof this.coloring;
 		if ('zen' in patch) this.zen = patch.zen as boolean;
 		if ('experimental' in patch) this.experimental = patch.experimental as boolean;
+		if ('palette' in patch) this.palette = patch.palette as SequentialPaletteId;
+		if ('glass' in patch) this.glass = patch.glass as boolean;
+		if ('motion' in patch) this.motion = patch.motion as boolean;
 		this.revision++;
 		for (const listener of this.#listeners) listener();
 		if (!save || !this.#storage) return;
@@ -106,7 +126,10 @@ export class UserPreferences {
 			busSizing: 'power',
 			coloring: 'price',
 			zen: false,
-			experimental: false
+			experimental: false,
+			palette: DEFAULT_SEQUENTIAL_PALETTE,
+			glass: true,
+			motion: true
 		});
 	}
 }

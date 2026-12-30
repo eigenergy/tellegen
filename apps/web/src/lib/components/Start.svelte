@@ -261,7 +261,7 @@
 	}
 	button {
 		background: var(--raised);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		min-height: 44px;
 		color: inherit;
@@ -307,7 +307,7 @@
 		gap: 6px;
 	}
 	.offline {
-		color: var(--status-ok);
+		color: var(--neg);
 	}
 	.alternatives,
 	.saved {
@@ -385,10 +385,10 @@
 		padding-inline: 12px;
 	}
 	.saved .remove:hover {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.saved [role='alert'] {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	@media (max-width: 960px), (max-height: 499px) {
 		.canvas {

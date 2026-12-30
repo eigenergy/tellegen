@@ -619,7 +619,7 @@
 	.row > span:first-child,
 	dt {
 		min-width: 0;
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.value,
 	dd {
@@ -638,7 +638,7 @@
 		min-height: 28px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background-color: var(--surface-control);
+		background-color: var(--raised);
 		color: var(--ink);
 		font: inherit;
 	}
@@ -665,11 +665,11 @@
 		display: list-item;
 		line-height: 34px;
 		cursor: pointer;
-		color: var(--text-primary);
+		color: var(--ink);
 		list-style-position: inside;
 	}
 	summary:hover {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	dl {
 		margin: 0;
@@ -687,13 +687,13 @@
 	.chip {
 		padding: 1px 8px;
 		border-radius: var(--radius-full);
-		background: var(--surface-chip);
-		color: var(--text-primary);
+		background: var(--raised);
+		color: var(--ink);
 		font-size: var(--fs-label);
 	}
 	.error {
 		margin: 4px 0;
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-weight: 600;
 	}
 	.failure p {
@@ -719,7 +719,7 @@
 	select:focus-visible,
 	input:focus-visible,
 	summary:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	@media (pointer: coarse) {

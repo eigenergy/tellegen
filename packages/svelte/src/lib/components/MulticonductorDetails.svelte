@@ -389,7 +389,7 @@
 		border: 1px solid color-mix(in srgb, var(--tc) 70%, #20242b);
 		background: color-mix(in srgb, var(--tc) 26%, transparent);
 		color: var(--ink);
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: 13px;
 	}
 
@@ -441,7 +441,7 @@
 		min-width: 0;
 		width: 100%;
 		box-sizing: border-box;
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 
 	.load-row button {

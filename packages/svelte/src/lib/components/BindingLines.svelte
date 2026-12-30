@@ -135,22 +135,22 @@
 	}
 	.value {
 		margin-left: auto;
-		color: var(--text-primary);
+		color: var(--ink);
 		font-weight: 600;
 	}
 	.peak.warning .value {
-		color: var(--text-warning);
+		color: var(--caution-text);
 	}
 	.peak.at-limit .value,
 	.peak.violation .value {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	@media (min-width: 961px) and (min-height: 500px) {
 		.peak {
 			margin: 0;
 			padding: 10px 0;
 			gap: 6px 12px;
-			font-size: var(--fs-data);
+			font-size: var(--fs-body);
 		}
 		.binding-lines li button {
 			min-height: 36px;
@@ -182,7 +182,7 @@
 		min-height: 24px;
 		padding: var(--space-3xs) var(--space-xs);
 		text-align: left;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		color: var(--ink);
 		background: none;
 		border: 0;
@@ -209,7 +209,7 @@
 	.load {
 		margin-left: auto;
 		text-align: right;
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-variant-numeric: tabular-nums;
 	}
 

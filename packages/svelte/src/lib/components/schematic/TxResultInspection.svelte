@@ -314,7 +314,7 @@
 		width: 100%;
 		min-width: 0;
 		border-top: 1px solid var(--line);
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		font-size: var(--fs-label);
 		line-height: var(--lh-snug);
 		padding: var(--space-2xs) 0;
@@ -340,7 +340,7 @@
 	}
 	.flow-sentence {
 		color: var(--ink);
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 	}
 	.chip {
 		padding: 1px 8px;
@@ -365,7 +365,7 @@
 	td,
 	li button > span {
 		font-variant-numeric: tabular-nums;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 		text-align: right;
 	}
@@ -421,7 +421,7 @@
 		justify-content: space-between;
 		padding: var(--space-3xs) var(--space-2xs);
 		text-align: left;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		color: var(--ink);
 		background: none;
 		border: 0;
@@ -441,8 +441,8 @@
 	input {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
 		padding: var(--space-2xs) var(--space-xs);
 	}
@@ -451,11 +451,11 @@
 	}
 	/* At or over a limit: red, as on the drawing. */
 	li button > span.over {
-		color: var(--red);
+		color: var(--alarm);
 	}
 	/* Near a limit: amber, as on the drawing. */
 	li button > span.near {
-		color: var(--text-warning);
+		color: var(--caution-text);
 	}
 	@media (pointer: coarse) {
 		button,

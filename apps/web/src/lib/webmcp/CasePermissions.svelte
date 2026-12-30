@@ -140,8 +140,8 @@
 	button {
 		margin: 8px 3px 0 0;
 		padding: 5px 8px;
-		background: var(--surface-control);
-		border: 1px solid var(--line);
+		background: var(--raised);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		font: inherit;
 		color: var(--ink);
@@ -151,7 +151,7 @@
 		background: var(--surface-hover);
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	@media (pointer: coarse) {

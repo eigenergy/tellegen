@@ -193,7 +193,7 @@
 		font-size: var(--fs-label);
 		white-space: nowrap;
 		color: var(--text-secondary);
-		background: var(--surface-control);
+		background: var(--raised);
 		border: 0;
 		cursor: pointer;
 	}
@@ -239,7 +239,7 @@
 		padding: 2px 8px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		cursor: pointer;
 	}

@@ -122,7 +122,7 @@
 	.operating-panel {
 		width: 100%;
 		min-width: 0;
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		font-size: var(--fs-label);
 		line-height: var(--lh-snug);
 	}
@@ -175,10 +175,10 @@
 		background: rgb(158 153 144);
 	}
 	.swatch.near {
-		background: var(--amber);
+		background: var(--caution);
 	}
 	.swatch.over {
-		background: var(--red);
+		background: var(--alarm);
 	}
 	.swatch.unrated {
 		background: rgb(155 150 140 / 0.45);
@@ -189,11 +189,11 @@
 		border-radius: 0;
 	}
 	.voltage-key span {
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 	}
 	.violation {
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-weight: 600;
 	}
 	details {
@@ -238,9 +238,9 @@
 		font: inherit;
 		font-variant-numeric: tabular-nums;
 		text-align: right;
-		background: var(--paper);
+		background: var(--panel);
 		color: var(--ink);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
 		padding: var(--space-2xs);
 	}
@@ -248,8 +248,8 @@
 		text-align: left;
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
 		padding: var(--space-xs);
 		cursor: pointer;

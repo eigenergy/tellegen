@@ -100,7 +100,7 @@
 	.transfer {
 		width: 100%;
 		min-width: 0;
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		font-size: var(--fs-label);
 		line-height: var(--lh-snug);
 	}
@@ -152,7 +152,7 @@
 	}
 	li button span {
 		font-variant-numeric: tabular-nums;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 		text-align: right;
 	}
@@ -160,8 +160,8 @@
 		padding: var(--space-2xs) var(--space-xs);
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
 		cursor: pointer;
 	}

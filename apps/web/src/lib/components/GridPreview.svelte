@@ -114,8 +114,8 @@
 		display: flex;
 		justify-content: space-between;
 		margin-top: 4px;
-		color: var(--ink-dim);
-		font-size: var(--fs-meta);
+		color: var(--text-secondary);
+		font-size: var(--fs-label);
 	}
 	@media (max-height: 670px) {
 		.preview {

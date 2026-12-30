@@ -99,7 +99,7 @@
 		height: auto;
 	}
 	svg text {
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 		fill: var(--text-secondary);
 	}
 	svg text.bus {
@@ -115,7 +115,7 @@
 		stroke-dasharray: 4 3;
 	}
 	.winding {
-		fill: var(--paper);
+		fill: var(--panel);
 		stroke: var(--ink);
 		stroke-width: 1;
 	}

@@ -216,7 +216,7 @@
 		justify-content: space-between;
 		gap: 8px;
 		padding: 6px 8px;
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
 		overflow: hidden;
 		font-size: var(--fs-label);
@@ -233,21 +233,21 @@
 		position: relative;
 	}
 	.stop {
-		border: 1px solid var(--text-danger);
+		border: 1px solid var(--alarm);
 		border-radius: var(--radius-sm);
 		background: none;
-		color: var(--text-danger);
+		color: var(--alarm);
 		font: inherit;
 		cursor: pointer;
 	}
 	.err {
-		color: var(--text-danger);
+		color: var(--alarm);
 		font-size: var(--fs-label);
 	}
 	.dim {
 		margin: 4px 0 0;
 		color: var(--text-tertiary);
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.bar {

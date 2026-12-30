@@ -218,7 +218,10 @@ function withRoutes(view: MultiView, layer?: string): MultiView {
 	}
 	return {
 		...view,
-		edges: view.edges.map((edge) => ({ ...edge, path: routes.get(edge.id) ?? edge.path }))
+		edges: view.edges.map((edge) => ({
+			...edge,
+			path: routes.get(edge.id) ?? edge.path
+		}))
 	};
 }
 
@@ -512,7 +515,7 @@ const ATTACHMENT_COLOR: Record<DistAttachmentKind, RGBA> = {
 	source: [136, 34, 85, 255],
 	generator: [204, 153, 34, 255],
 	ibr: [68, 170, 153, 255],
-	load: [178, 94, 0, 255],
+	load: [139, 58, 150, 255],
 	shunt: [138, 108, 168, 255]
 };
 

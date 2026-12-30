@@ -89,7 +89,12 @@ it('derives voltage from squared results and leaves missing DC and invalid magni
 	const [a] = createDrawing(network, 'Test').objects;
 	a.field = 'voltage';
 	for (const formulation of ['socwr', undefined]) {
-		const soc = { ...solution, formulation, vm: [], w: [{ bus: 1, value: 1.21 }] };
+		const soc = {
+			...solution,
+			formulation,
+			vm: [],
+			w: [{ bus: 1, value: 1.21 }]
+		};
 		expect(drawingLabel(a, soc)).toBe('Bus 1: 1.100 pu');
 		expect(drawingLabel(a, { ...soc, w: [{ bus: 1, value: -1 }] })).toContain('unavailable');
 	}
@@ -102,7 +107,12 @@ it('honors branch label overrides without assigning a rating to unrated lines', 
 		c = d.connections[0],
 		f = solution.flows[0];
 	d.showFlows = true;
-	d.presentation = { active: 'kW', reactive: 'kVAr', showReactive: true, showLoading: true };
+	d.presentation = {
+		active: 'kW',
+		reactive: 'kVAr',
+		showReactive: true,
+		showLoading: true
+	};
 	expect(connectionLabel(d, c, f)).toBe('10000.00 kW, −2000.00 kVAr, 110.00 %');
 	d.presentation.loading = 'pu';
 	d.resultPrecision = 3;
@@ -140,7 +150,7 @@ it('saves styles, filters and field choices, retaining authoritative switch and 
 	expect(showObject({ ...d.objects[1], sourceId: undefined }, d)).toBe(true);
 	expect(objectStroke(d.objects[0], d.presentation, live)).toMatch(/190, 32, 36/);
 	expect(objectStroke(d.objects[1], d.presentation, live)).toMatch(/33, 102, 172/);
-	expect(connectionStroke(c, d, f)).toMatch(/215, 38, 30/);
+	expect(connectionStroke(c, d, f)).toMatch(/179, 38, 30/);
 	expect(showConnection(c, d.presentation, f)).toBe(true);
 	expect(connectionStroke(c, d, { ...f, loading: 0.2 })).toBe('#abcdef');
 	c.connected = false;
@@ -184,7 +194,10 @@ it('rejects malformed preferences, units and unsafe colour attributes in importe
 	).toThrow();
 	expect(() =>
 		parseDrawing(
-			JSON.stringify({ ...d, connections: [{ ...d.connections[0], resultFields: ['price'] }] }),
+			JSON.stringify({
+				...d,
+				connections: [{ ...d.connections[0], resultFields: ['price'] }]
+			}),
 			d.network
 		)
 	).toThrow();
@@ -202,14 +215,24 @@ it('uses the stated rating from a saved study for loading labels and the overloa
 				branch: 4,
 				pf: 110,
 				loading: 1.1,
-				loading_info: { basis: 'mva', rating: 100, rating_source: 'stated', limiting_end: 'from' }
+				loading_info: {
+					basis: 'mva',
+					rating: 100,
+					rating_source: 'stated',
+					limiting_end: 'from'
+				}
 			},
 			{ branch: 5, pf: 110, loading: 1.1, loading_info: null },
 			{
 				branch: 6,
 				pf: 110,
 				loading: 1.1,
-				loading_info: { basis: 'mva', rating: null, rating_source: null, limiting_end: null }
+				loading_info: {
+					basis: 'mva',
+					rating: null,
+					rating_source: null,
+					limiting_end: null
+				}
 			}
 		]
 	});

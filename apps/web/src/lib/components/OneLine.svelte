@@ -109,7 +109,7 @@
 		opacity: 0;
 	}
 	button:not(.closed) .lower .fill {
-		stroke: var(--warn);
+		stroke: var(--caution);
 		stroke-width: 12.6;
 	}
 	.switch circle {

@@ -83,7 +83,7 @@
 	.label {
 		fill: var(--text-secondary);
 		font-family: var(--font-sans);
-		font-size: var(--fs-micro);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 	}
 

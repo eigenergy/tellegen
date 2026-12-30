@@ -84,7 +84,7 @@
 		padding: 8px 10px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-panel);
+		background: var(--panel);
 	}
 	dt {
 		display: flex;
@@ -109,10 +109,11 @@
 		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		font-family: var(--font-wide);
 		font-size: var(--fs-display);
 		font-weight: 600;
 		line-height: var(--lh-tight);
-		color: var(--text-primary);
+		color: var(--ink);
 		white-space: nowrap;
 	}
 	.sub {
@@ -123,11 +124,11 @@
 	/* Colour by tone, the same as the map: red at or over a limit. A box near a limit
 	   keeps the ink colour, so every label in a row reads alike. */
 	.failure .value {
-		color: var(--red);
+		color: var(--alarm);
 	}
 	/* A value that is a short status, not a number: no figure to make large. */
 	.pending .value {
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		font-weight: 400;
 		line-height: calc(var(--fs-display) * var(--lh-tight));
 		color: var(--text-secondary);

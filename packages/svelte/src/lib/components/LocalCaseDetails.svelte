@@ -115,14 +115,17 @@
 <style>
 	h2 {
 		margin: 0 0 6px;
+		font-family: var(--font-wide);
 		font-size: var(--fs-heading);
+		font-weight: 600;
+		line-height: var(--lh-snug);
 		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
 
 	dl {
 		margin: 0;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 	}
 
 	dl div {
@@ -189,7 +192,7 @@
 		margin: var(--space-sm) 0 0;
 		padding: 0;
 		list-style: none;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		line-height: var(--lh-normal);
 		color: var(--text-secondary);
 	}

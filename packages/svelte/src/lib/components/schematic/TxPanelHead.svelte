@@ -53,7 +53,7 @@
 	.chip {
 		padding: 1px 8px;
 		border-radius: var(--radius-full);
-		background: var(--surface-chip);
+		background: var(--raised);
 		color: var(--text-secondary);
 		white-space: nowrap;
 	}

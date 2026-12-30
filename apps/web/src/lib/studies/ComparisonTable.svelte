@@ -227,11 +227,11 @@
 		background: currentColor;
 	}
 	.meter.near {
-		color: var(--text-warning);
+		color: var(--caution-text);
 	}
 	.meter.over,
 	.warning.over {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	p strong {
 		display: block;
@@ -281,7 +281,7 @@
 		margin: 0;
 	}
 	.warning {
-		color: var(--text-warning);
+		color: var(--caution-text);
 		font-weight: 600;
 	}
 	.primary {

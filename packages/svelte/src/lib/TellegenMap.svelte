@@ -4,6 +4,7 @@
 	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { tick, untrack } from 'svelte';
+	import { sequential } from './palette.svelte.js';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { Layer, LayerExtension, PickingInfo } from '@deck.gl/core';
 	import type { IconLayer, IconLayerProps, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
@@ -1798,7 +1799,7 @@
 					lineWidthUnits: 'pixels',
 					onClick: (info: PickingInfo) => selectEquipment(info, study.caseId, 'study', 'bus'),
 					updateTriggers: {
-						getFillColor: [study, d?.scalarMode, theme],
+						getFillColor: [study, d?.scalarMode, theme, sequential.id],
 						getRadius: [app.busSizing, study]
 					}
 				})
@@ -1866,7 +1867,7 @@
 					onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'hosted', 'bus'),
 					updateTriggers: {
 						getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
-						getFillColor: [d, theme],
+						getFillColor: [d, theme, sequential.id],
 						getLineColor: [app.selectedBus, app.activeCaseId, theme],
 						getLineWidth: [app.selectedBus, app.activeCaseId]
 					}
@@ -1939,7 +1940,7 @@
 						onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'local', 'bus'),
 						updateTriggers: {
 							getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
-							getFillColor: [d, theme],
+							getFillColor: [d, theme, sequential.id],
 							getLineColor: [app.selectedBus, app.activeLocalId, theme],
 							getLineWidth: [app.selectedBus, app.activeLocalId]
 						}
@@ -2709,7 +2710,7 @@
 		z-index: var(--z-map-mark);
 		pointer-events: none;
 		fill: var(--ink);
-		stroke: var(--paper);
+		stroke: var(--panel);
 		stroke-linejoin: round;
 		stroke-width: 1.5px;
 		paint-order: stroke;
@@ -2763,7 +2764,7 @@
 
 	.multi-detail :global(.mc-term) {
 		fill: var(--ink);
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: 12px;
 	}
 
@@ -2776,7 +2777,7 @@
 
 	.short-line {
 		fill: var(--accent);
-		stroke: var(--paper);
+		stroke: var(--panel);
 		stroke-width: 2px;
 	}
 	.short-line line {
@@ -2860,7 +2861,7 @@
 		font-family: inherit;
 		font-size: 12px;
 		cursor: pointer;
-		box-shadow: var(--elev-cue);
+		box-shadow: var(--elev-1);
 	}
 
 	@media (max-width: 420px) {
@@ -2947,7 +2948,7 @@
 		box-shadow: none;
 	}
 	.map :global(.maplibregl-ctrl-group button:focus-visible) {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: -2px;
 		border-radius: var(--radius-control);
 	}
@@ -2984,7 +2985,7 @@
 		min-width: 0;
 		max-width: calc(100vw - 96px);
 		box-sizing: border-box;
-		background: rgb(var(--paper-rgb) / 0.85);
+		background: rgb(var(--panel-rgb) / 0.85);
 		border-radius: var(--radius-control);
 		color: var(--text-secondary);
 		font: 12px / 20px var(--font-sans);

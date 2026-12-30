@@ -70,7 +70,13 @@
 				<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
 			</svg>
 		</button>
-		<div class="file-list" id="case-file-menu" role="group" aria-label="File" hidden={!fileOpen}>
+		<div
+			class="file-list glass"
+			id="case-file-menu"
+			role="group"
+			aria-label="File"
+			hidden={!fileOpen}
+		>
 			{#if file.canSave(lc)}
 				<button
 					disabled={!!unavailable}
@@ -168,7 +174,7 @@
 		margin: 0;
 		background: var(--panel);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 	}
 
 	.file-list {

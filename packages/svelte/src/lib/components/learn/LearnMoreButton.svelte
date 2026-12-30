@@ -65,11 +65,11 @@
 		align-items: center;
 		gap: var(--space-xs);
 		padding: var(--space-2xs) var(--space-sm);
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
-		color: var(--text-primary);
-		font: var(--fs-control) / var(--lh-snug) var(--font-display);
+		background: var(--raised);
+		color: var(--ink);
+		font: var(--fs-label) / var(--lh-snug) var(--font-sans);
 		cursor: pointer;
 		transition:
 			border-color var(--dur-fast) var(--ease-out),
@@ -83,7 +83,7 @@
 		background: var(--accent-soft);
 	}
 	.learn-more:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	svg {

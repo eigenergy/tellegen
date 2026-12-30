@@ -138,6 +138,6 @@
 		gap: 0.5rem;
 	}
 	[role='alert'] {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 </style>

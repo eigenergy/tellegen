@@ -304,13 +304,14 @@
 		background: var(--surface-hover);
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.title {
 		flex: 1;
 		min-width: 0;
 		text-align: left;
+		font-family: var(--font-wide);
 		font-size: var(--fs-title);
 		font-weight: 600;
 		margin: 0;
@@ -400,10 +401,10 @@
 		right: 0;
 		min-width: 160px;
 		padding: 4px;
-		background: var(--surface-menu);
+		background: var(--raised);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 	}
 	.panel-menu button {
 		display: block;

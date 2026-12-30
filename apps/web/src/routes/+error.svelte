@@ -32,7 +32,7 @@
 		flex-direction: column;
 		min-height: 100dvh;
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		font-family: var(--font-sans);
 	}
 	header {
@@ -75,7 +75,7 @@
 		padding: 6px 12px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		font-size: var(--fs-body);
 		text-decoration: none;
@@ -84,7 +84,7 @@
 		border-color: var(--border-strong);
 	}
 	a:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 </style>

@@ -225,11 +225,11 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: 6px;
 		padding: 8px 12px 10px;
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
 		background: var(--panel);
 		backdrop-filter: blur(6px);
-		box-shadow: var(--elev-2, 0 4px 24px rgb(0 0 0 / 0.12));
+		box-shadow: var(--elev-1, 0 4px 24px rgb(0 0 0 / 0.12));
 		color: var(--ink);
 		font-size: var(--fs-label);
 	}
@@ -283,9 +283,9 @@
 	}
 	select {
 		padding: 2px 4px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 	}
@@ -294,7 +294,7 @@
 		grid-template-columns: minmax(0, 1fr);
 		flex: none;
 		width: 26ch;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		line-height: 1.2;
 		white-space: nowrap;
@@ -306,7 +306,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--text-tertiary);
-		font-size: var(--fs-meta);
+		font-size: var(--fs-label);
 	}
 	.scrub {
 		position: relative;
@@ -351,12 +351,12 @@
 	}
 	.end {
 		color: var(--text-tertiary);
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 	}
 	.toggle {
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
-		background: var(--surface-chip);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		cursor: pointer;

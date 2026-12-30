@@ -240,12 +240,12 @@
 		stroke: none;
 	}
 	.node {
-		fill: var(--surface-control);
+		fill: var(--raised);
 		stroke: var(--border-strong);
 		stroke-width: 1.5;
 	}
 	.site {
-		stroke: var(--text-primary);
+		stroke: var(--ink);
 		stroke-width: 2;
 	}
 	/* The site's own unit and the recycled water works hold water: outlined in its blue. */

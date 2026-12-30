@@ -97,8 +97,8 @@
 		display: grid;
 		grid-template-columns: 62px minmax(0, 1fr);
 		gap: 8px;
-		font: var(--fs-meta, 12px) / 1.45 var(--font-display);
-		color: var(--text-primary, var(--ink));
+		font: var(--fs-label, 12px) / 1.45 var(--font-sans);
+		color: var(--ink, var(--ink));
 	}
 	.bare {
 		grid-template-columns: minmax(0, 1fr);
@@ -107,11 +107,11 @@
 		--log-warning: #f0c36d;
 	}
 	.severity {
-		font: 600 var(--fs-meta, 12px) / 1.45 var(--font-display);
+		font: 600 var(--fs-label, 12px) / 1.45 var(--font-sans);
 		color: var(--text-secondary);
 	}
 	[data-severity='error'] .severity {
-		color: var(--text-danger, var(--red));
+		color: var(--alarm, var(--alarm));
 	}
 	[data-severity='warning'] .severity {
 		color: var(--log-warning);
@@ -143,7 +143,7 @@
 		text-decoration: underline;
 	}
 	.toggle:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	/* Wraps to a second line, so a file name at the end of a note stays readable. */
@@ -191,7 +191,7 @@
 		font-variant-numeric: tabular-nums;
 		padding: 1px 6px;
 		border-radius: var(--radius-control);
-		background: var(--surface-chip, var(--accent-soft));
+		background: var(--raised, var(--accent-soft));
 		color: inherit;
 		border: 0;
 	}
@@ -202,7 +202,7 @@
 		background: var(--accent-soft);
 	}
 	.buses button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.details {

@@ -36,7 +36,7 @@
 	});
 </script>
 
-<div class="map-action-bar" role="toolbar" aria-label={label} bind:offsetHeight={height}>
+<div class="map-action-bar glass" role="toolbar" aria-label={label} bind:offsetHeight={height}>
 	{@render children()}
 </div>
 
@@ -63,9 +63,9 @@
 		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 		color: var(--ink);
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		transition: bottom var(--dur-med) var(--ease-out);
 	}
 	@media (max-width: 760px) {

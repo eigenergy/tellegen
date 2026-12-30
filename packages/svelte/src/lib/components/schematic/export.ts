@@ -1,4 +1,5 @@
 import type { Deck, OrthographicView } from '@deck.gl/core';
+import { FONT_NARROW } from '../../fonts.js';
 import type { RGBA } from '../../colors.js';
 import { fitText, TITLE_BLOCK_HEIGHT, viewportSvg, type titleBlock } from '../../diagram/index.js';
 import type { SchematicScene } from './layers.js';
@@ -50,7 +51,7 @@ export function canvasPng(
 	for (const [col, lines] of [title.left, title.right].entries())
 		lines.forEach((line, i) => {
 			const lead = col === 0 && i === 0;
-			ctx.font = `${lead ? '600 ' : ''}${(lead ? 12 : 11) * k}px "IBM Plex Sans", sans-serif`;
+			ctx.font = `${lead ? '600 ' : ''}${(lead ? 12 : 11) * k}px ${FONT_NARROW}`;
 			ctx.fillStyle = css(lead ? palette.ink : palette.muted);
 			ctx.fillText(
 				fitText(line, canvas.clientWidth / 2),

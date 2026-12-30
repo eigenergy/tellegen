@@ -302,7 +302,7 @@
 		background: transparent;
 		color: var(--ink);
 		padding: 6px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 	}
 	.link {

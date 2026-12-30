@@ -778,7 +778,7 @@
 		flex: 1;
 		min-width: 0;
 		font: inherit;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 	}
 	.view-actions {
 		display: flex;
@@ -793,8 +793,8 @@
 	.segmented button {
 		flex: 1;
 		padding: 3px 8px;
-		border: 1px solid var(--border-default);
-		background: var(--surface-chip);
+		border: 1px solid var(--border-strong);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		cursor: pointer;

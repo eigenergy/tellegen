@@ -1220,7 +1220,7 @@
 		place-items: center;
 		width: 44px;
 		height: 44px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: 50%;
 		background: var(--panel);
 		color: var(--ink);
@@ -1241,7 +1241,7 @@
 	}
 	nav button:focus-visible,
 	.url:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 

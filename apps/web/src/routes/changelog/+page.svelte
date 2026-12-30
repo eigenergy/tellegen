@@ -85,7 +85,7 @@
 		max-width: 700px;
 		margin: 0 auto;
 		padding: 48px 24px 80px;
-		font: 16px/1.7 var(--font-display);
+		font: 16px/1.7 var(--font-sans);
 		color: var(--ink);
 	}
 	h1 {

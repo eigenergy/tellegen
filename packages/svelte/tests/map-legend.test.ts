@@ -36,10 +36,11 @@ describe('bus colour scale', () => {
 			expect(price[0]).toEqual({ offset: 0, color: priceColor(0, theme) });
 			expect(price.at(-1)).toEqual({ offset: 1, color: priceColor(1, theme) });
 		}
-		// Demand is drawn on a square-root scale: the middle stop sits at a quarter.
+		// Demand is drawn on a square-root scale: each stop sits at the square of
+		// its place along the ramp, and has the colour the map gives that value.
 		const demand = scalarStops('demand');
-		expect(demand[2].offset).toBeCloseTo(0.25);
-		expect(demand[2].color).toEqual(demandColor(0.25));
+		expect(demand[2].offset).toBeCloseTo((2 / (demand.length - 1)) ** 2);
+		for (const stop of demand) expect(stop.color).toEqual(demandColor(stop.offset));
 		expect(
 			ramp(
 				demand.map((s) => s.color),
@@ -49,7 +50,9 @@ describe('bus colour scale', () => {
 	});
 
 	it('draws the map’s exact demand steps, including the nonpositive swatch', () => {
-		const values = [-2, 0, 20, 80, 100, 120, 160, 580].map((value) => ({ value }));
+		const values = [-2, 0, 20, 80, 100, 120, 160, 580].map((value) => ({
+			value
+		}));
 		for (const theme of ['light', 'dark'] as const) {
 			const scale = busColorScale({ mode: 'demand', label: 'Demand', unit: 'MW', values }, theme)!;
 			expect(scale.gradient).not.toBe(scalarGradient('demand', theme));

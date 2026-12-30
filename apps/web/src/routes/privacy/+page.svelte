@@ -170,7 +170,7 @@
 
 	h1,
 	h2 {
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		letter-spacing: 0;
 	}
 

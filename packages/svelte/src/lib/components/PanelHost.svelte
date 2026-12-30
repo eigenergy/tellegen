@@ -528,7 +528,7 @@
 		}
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: -4px;
 		border-radius: var(--radius-control);
 	}
@@ -588,7 +588,7 @@
 		height: 5px;
 		border-radius: 3px;
 		background: var(--border-strong);
-		box-shadow: 0 0 0 1px rgb(var(--paper-rgb) / 0.8);
+		box-shadow: 0 0 0 1px rgb(var(--panel-rgb) / 0.8);
 	}
 	.sheet-handle:focus-visible {
 		outline-offset: -2px;

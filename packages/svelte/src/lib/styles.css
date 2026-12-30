@@ -1,102 +1,109 @@
-/* tellegen design tokens. The vernacular is the control-room display and the
-   utility one-line diagram: cool grey panels over the map, ink for text, cobalt
-   for interaction and selection, red only for a line at its limit, amber only
-   for one close to it. Map data uses its own colour-blind-safe ramps (colors.ts),
-   which never borrow the interface accent. */
+/* tellegen design tokens.
+
+   Motif: the glass of the pole insulator. Cool porcelain panels over the map,
+   ink for text, cobalt glass for interaction and selection, amber glass for
+   caution, one signal red for a line at its limit. Map data takes one sequential
+   ramp the viewer chooses (colors.ts PALETTES, Verdigris by default) and one
+   diverging amethyst/emerald scale, neither of which borrows an interface colour.
+
+   Type: one variable family, Archivo, in three widths, like the lettering on a
+   rating plate: Tellegen Wide for display figures and headings, Tellegen Sans for
+   the interface, Tellegen Narrow for dense map labels. Math stays in Computer
+   Modern (KaTeX). A host loads the faces (see the web app's fonts.css); without
+   them every stack falls back to the system face. */
 .tellegen {
 	/* Native controls, scrollbars and menus follow the kit's theme. */
 	color-scheme: light;
-	/* primitives */
+
+	/* surfaces and rules */
 	--bg: #e3e7eb; /* behind the map while tiles load */
-	--panel: #f7f8fa; /* panel surface on the map */
-	--paper: #f7f8fa;
-	--raised: #ffffff; /* inputs, menus and other raised controls */
-	--line: #cbd0d6; /* rules */
+	--panel: #f7f8fa; /* panels; every text ratio below is measured on it */
+	--raised: #ffffff; /* inputs, menus, chips */
+	--line: #cbd0d6; /* rules between rows; not a control edge */
+	--border-strong: #828d9b; /* control edges, 3.2:1 */
+	--surface-hover: rgb(var(--ink-rgb) / 0.06);
+
+	/* text */
 	--ink: #18202b;
-	--ink-dim: #4a5563;
-	--ink-faint: #5b6573;
-	--accent: #2747b8; /* cobalt: interaction, focus and selection */
-	--accent-bright: #2747b8;
-	--accent-soft: rgb(39 71 184 / 0.1);
-	--accent-fill: var(--accent); /* a filled control: primary button, checked box */
-	--on-accent: #ffffff; /* text on an accent fill, 8.3:1 */
-	--text-warning: #8a5a00; /* near-limit text, 5.6:1; --amber itself is for marks */
-	--red: #d7261e; /* alarm: a line at its limit, a violation */
-	--amber: #e3a008; /* near a limit */
-	--pos: #762a83;
-	--neg: #1b7837;
+	--text-secondary: #4a5563; /* 6.6:1 */
+	--text-tertiary: #5b6573; /* 5.0:1; also a hovered control edge */
 
-	--font-sans: 'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, sans-serif;
-	--font-condensed: 'IBM Plex Sans Condensed', 'IBM Plex Sans Variable', system-ui, sans-serif;
-	--font-display: var(--font-sans);
-	/* Data is set in the UI face with tabular figures; this name stays for hosts
-	   and components that ask for "mono" numbers. Only code uses --font-code. */
-	--font-mono: var(--font-sans);
-	--font-code: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+	/* cobalt glass: interaction, focus and selection, and nothing else */
+	--accent: #2747b8; /* 6.4:1 */
+	--accent-fill: #2747b8; /* a filled control: primary button, checked box */
+	--accent-soft: rgb(var(--accent-rgb) / 0.1);
+	--on-accent: #ffffff; /* 8.3:1 on the fill */
 
-	/* channel forms of the grounds, so scrims and shadows derive from one source */
+	/* state: amber glass near a limit, signal red at it */
+	--caution: #b07800; /* marks, 3.2:1 on the light map */
+	--caution-text: #946000; /* words, 5.0:1 */
+	--alarm: #b3261e; /* marks and words, 6.2:1 */
+	--pos: #762a83; /* amethyst: a value that rises */
+	--neg: #1b7837; /* emerald: a value that falls; a clean solve */
+	--agent: #0e6577; /* agent (WebMCP) activity only */
+	--agent-soft: rgb(var(--agent-rgb) / 0.08);
+
+	/* channel forms, so scrims, shadows and glass derive from one source */
 	--bg-rgb: 227 231 235;
+	--panel-rgb: 247 248 250;
 	--ink-rgb: 24 32 43;
 	--accent-rgb: 39 71 184;
-	--paper-rgb: 247 248 250;
-
-	/* semantic roles */
-	--surface-page: var(--bg);
-	--surface-panel: var(--panel);
-	--surface-chip: var(--raised);
-	--surface-control: var(--raised);
-	--surface-menu: var(--raised);
-	--surface-hover: rgb(var(--ink-rgb) / 0.06);
-	--border-default: var(--line);
-	--border-strong: #8a95a3;
-	--text-primary: var(--ink);
-	/* Text tokens clear WCAG AA 4.5:1 on the panel surface. */
-	--text-secondary: var(--ink-dim); /* 6.6:1 on --panel */
-	--text-tertiary: var(--ink-faint); /* 5.0:1 */
-	--text-accent: var(--accent); /* 6.4:1 */
-	--warn: var(--amber); /* caution rule beside a qualified result */
-	--text-danger: #b01e17; /* 5.6:1; --red itself is for marks */
-	/* a result that solved cleanly: the edge mark beside a verdict */
-	--status-ok: var(--neg);
-	--data-pos: var(--pos);
-	--data-neg: var(--neg);
-	--focus-ring: var(--accent);
-	/* Agent activity: the WebMCP ribbon and the Agent panel's running call. */
-	--agent: #0e6577;
 	--agent-rgb: 14 101 119;
-	--agent-soft: rgb(var(--agent-rgb) / 0.08);
-	/* Dynamics trace series (each 3:1 or more on the panel) and playback marks. */
-	--series-1: #2a5caa;
-	--series-2: #b25e00;
-	--series-3: #a2337a;
-	--series-4: #1b7837;
-	--series-5: #7a6a00;
-	--series-6: #4d5156;
-	--dyn-v-low: #a03815;
+
+	/* chart series, in this order; each 4.9:1 or more on the panel */
+	--series-1: #2a5caa; /* cobalt */
+	--series-2: #0f7a6c; /* verdigris */
+	--series-3: #8b3a96; /* amethyst */
+	--series-4: #5d6b1c; /* uranium-glass olive */
+	--series-5: #8a6400; /* amber */
+	--series-6: #4d5156; /* graphite */
 	--dyn-v-neutral: rgb(214 219 224 / 0.8);
-	--dyn-v-high: #762a83;
 	--dyn-speed-under: #0e7490;
 	--dyn-speed-over: #b02684;
-	/* unselected bus outline in the plain diagram view */
 	--diagram-bus-stroke: #66707d;
-	/* ground symbol in the multiconductor bus detail */
 	--mc-ground-stroke: #3a3f46;
 
-	/* type scale: 12 / 13 / 15 / 20 / 26 */
-	--fs-display-lg: 26px; /* the result sentence */
-	--fs-display: 20px;
-	--fs-title: 15px;
-	--fs-heading: 15px;
-	--fs-body: 13px;
-	--fs-data: 13px;
-	--fs-label: 12px;
-	--fs-control: 12px;
-	--fs-meta: 12px;
-	--fs-micro: 12px;
+	/* the map's sequential ramp for legends: the provider rewrites both for the
+	   viewer's palette and theme; these are Verdigris until it mounts */
+	--tellegen-ramp: linear-gradient(
+		90deg,
+		rgb(213 219 201),
+		rgb(145 186 152),
+		rgb(63 156 129),
+		rgb(18 118 118),
+		rgb(28 77 97),
+		rgb(23 36 71)
+	);
+	--tellegen-demand-ramp: linear-gradient(
+		90deg,
+		rgb(213 219 201) 0%,
+		rgb(145 186 152) 4%,
+		rgb(63 156 129) 16%,
+		rgb(18 118 118) 36%,
+		rgb(28 77 97) 64%,
+		rgb(23 36 71) 100%
+	);
+
+	/* glass: popups over the map (data-glass on the root turns it on) */
+	--glass: rgb(var(--panel-rgb) / 0.74);
+	--glass-blur: 14px;
+
+	/* type: Archivo in three widths (see the note above) */
+	--font-sans: 'Tellegen Sans', 'Archivo Variable', Archivo, system-ui, sans-serif;
+	--font-wide: 'Tellegen Wide', 'Tellegen Sans', 'Archivo Variable', system-ui, sans-serif;
+	--font-narrow: 'Tellegen Narrow', 'Tellegen Sans', 'Archivo Variable', system-ui, sans-serif;
+	--font-code: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+	/* type scale: 12 / 13 / 15 / 18 / 20 / 26 */
+	--fs-label: 12px; /* labels, legends, chips; also the floor */
+	--fs-body: 13px; /* panel text and data */
+	--fs-title: 15px; /* panel titles */
+	--fs-heading: 18px; /* section headings: Learn notes, result groups */
+	--fs-display: 20px; /* figures in a result */
+	--fs-hero: 26px; /* the result sentence */
 	--lh-tight: 1.15;
 	--lh-snug: 1.35;
 	--lh-normal: 1.5;
-	--lh-relaxed: 1.55;
 
 	/* spacing scale */
 	--space-3xs: 2px;
@@ -112,29 +119,23 @@
 	/* Keep small controls distinct from the surface that groups them. */
 	--radius-panel: 8px;
 	--radius-control: 5px;
-	--radius-xs: 4px;
 	--radius-sm: 4px;
 	--radius-full: 50%;
-	/* elevation: one soft shadow, for panels and menus that float over the map */
+	/* elevation: one soft shadow, for whatever floats over the map */
 	--elev-1: 0 1px 2px rgb(var(--ink-rgb) / 0.08), 0 4px 16px rgb(var(--ink-rgb) / 0.08);
-	--elev-2: var(--elev-1);
-	--elev-cue: var(--elev-1);
-	--elev-menu: var(--elev-1);
-	--elev-tooltip: var(--elev-1);
 	--shadow-thumb: 0 1px 3px rgb(var(--ink-rgb) / 0.3);
 	--inset-active: inset 0 -2px 0 var(--accent);
 
-	/* motion: only in answer to an action; zeroed under reduced motion below */
+	/* motion: only in answer to an action; zeroed under reduced motion below.
+	   --ease-settle is a critically damped arrival: fast, then still. */
 	--dur-fast: 0.12s;
 	--dur-med: 0.2s;
 	--dur-slow: 0.3s;
-	--delay-panel: 0s;
-	--delay-footer: 0s;
+	--dur-settle: 0.6s;
 	--dur-blink: 1.2s;
-	--dur-bob: 1.8s;
 	--ease-out: ease-out;
 	--ease-in-out: ease-in-out;
-	--ease-standard: ease;
+	--ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
 
 	/* z-index layers, bottom to top. Everything that stacks takes one of these. */
 	--z-map-mark: 1; /* above the drawing and below Deck's tooltips */
@@ -163,140 +164,144 @@
 .tellegen[data-theme='dark'],
 :root[data-theme='dark'] .tellegen:not([data-theme]) {
 	color-scheme: dark;
-	/* The price ramp on a dark map runs the other way: see PRICE_STOPS_DARK. */
-	--tellegen-price-ramp: linear-gradient(
-		90deg,
-		rgb(168 50 125),
-		rgb(215 69 107),
-		rgb(243 105 92),
-		rgb(254 159 109),
-		rgb(252 236 178)
-	);
 	--bg: #11161d;
 	--panel: #1b222c;
-	--paper: #1b222c;
 	--raised: #232b36;
-	--line: #3a4452; /* separators */
-	--border-strong: #8794a6; /* 4.6:1 against the panel */
+	--line: #3a4452;
+	--border-strong: #6e7a8c; /* 3.7:1 */
+	--surface-hover: rgb(255 255 255 / 0.06);
 	--ink: #e6eaf0; /* 13.2:1 */
-	--ink-dim: #b3bdca; /* 8.6:1 */
-	--ink-faint: #9aa5b4; /* 6.5:1 */
+	--text-secondary: #b3bdca; /* 8.6:1 */
+	--text-tertiary: #9aa5b4; /* 6.5:1 */
 	--accent: #8fa6ff; /* 6.9:1 */
-	--accent-bright: #8fa6ff;
-	--accent-soft: rgb(143 166 255 / 0.16);
-	--accent-fill: #4767e0; /* reads as active on the dark panel, 3.3:1 */
+	--accent-fill: #4767e0; /* reads as active on the dark panel */
+	--accent-soft: rgb(var(--accent-rgb) / 0.16);
 	--on-accent: #ffffff; /* 4.9:1 on the fill */
-	--text-warning: var(--amber);
-	--red: #ff6b5e; /* 5.9:1 */
-	--amber: #f2b53a;
+	--caution: #f2b53a; /* marks and words, 8.7:1 */
+	--caution-text: #f2b53a;
+	--alarm: #ff6b5e; /* 5.7:1 */
 	--pos: #c9a7e0;
 	--neg: #8fd0a4;
+	--agent: #7fd6e8; /* 9.0:1 */
+	--agent-soft: rgb(var(--agent-rgb) / 0.12);
 	--bg-rgb: 17 22 29;
+	--panel-rgb: 27 34 44;
 	--ink-rgb: 230 234 240;
 	--accent-rgb: 143 166 255;
-	--paper-rgb: 27 34 44;
-	--surface-hover: rgb(255 255 255 / 0.06);
-	--text-primary: var(--ink);
-	--text-secondary: var(--ink-dim);
-	--text-tertiary: var(--ink-faint);
-	--text-accent: var(--accent);
-	--warn: var(--amber);
-	--text-danger: #ff8a7e; /* 7.0:1 */
-	--focus-ring: var(--accent);
-	--agent: #7fd6e8; /* 9.0:1 */
 	--agent-rgb: 127 214 232;
-	--agent-soft: rgb(var(--agent-rgb) / 0.12);
 	--series-1: #8ab8f0;
-	--series-2: #ffb24d;
-	--series-3: #f08cd2;
-	--series-4: #8fd0a4;
-	--series-5: #e3d36a;
+	--series-2: #5fc7b3;
+	--series-3: #d39be0;
+	--series-4: #b9cc6a;
+	--series-5: #e3c26a;
 	--series-6: #b4c1cd;
-	--dyn-v-low: #e07a4f;
 	--dyn-v-neutral: rgb(214 219 224 / 0.92);
-	--dyn-v-high: #c9a7e0;
 	--dyn-speed-under: #8de7f7;
 	--dyn-speed-over: #f08cd2;
-	--diagram-bus-stroke: var(--ink-faint);
-	--mc-ground-stroke: var(--ink-dim);
+	--diagram-bus-stroke: var(--text-tertiary);
+	--mc-ground-stroke: var(--text-secondary);
+	--glass: rgb(var(--panel-rgb) / 0.7);
+	--tellegen-ramp: linear-gradient(
+		90deg,
+		rgb(18 130 123),
+		rgb(58 154 129),
+		rgb(113 174 139),
+		rgb(161 193 161),
+		rgb(206 215 195),
+		rgb(245 239 234)
+	);
+	--tellegen-demand-ramp: linear-gradient(
+		90deg,
+		rgb(18 130 123) 0%,
+		rgb(58 154 129) 4%,
+		rgb(113 174 139) 16%,
+		rgb(161 193 161) 36%,
+		rgb(206 215 195) 64%,
+		rgb(245 239 234) 100%
+	);
 	--elev-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.35);
-	--elev-2: var(--elev-1);
-	--elev-cue: var(--elev-1);
-	--elev-menu: var(--elev-1);
-	--elev-tooltip: var(--elev-1);
 	/* the light form derives from --ink-rgb, which would glow here */
 	--shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.5);
 }
 
 /* No theme chosen by the host or the viewer: follow the operating system. The
    provider then writes its choice to the attribute after mount, so this block
-   only covers first paint. A light root wins over the system. Keep it in step
-   with the block above. */
+   only covers first paint. A light root wins over the system. Generated from the
+   same list as the block above. */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) .tellegen:not([data-theme]) {
 		color-scheme: dark;
-		--tellegen-price-ramp: linear-gradient(
-			90deg,
-			rgb(168 50 125),
-			rgb(215 69 107),
-			rgb(243 105 92),
-			rgb(254 159 109),
-			rgb(252 236 178)
-		);
 		--bg: #11161d;
 		--panel: #1b222c;
-		--paper: #1b222c;
 		--raised: #232b36;
-		--line: #3a4452; /* separators */
-		--border-strong: #8794a6; /* 4.6:1 against the panel */
+		--line: #3a4452;
+		--border-strong: #6e7a8c; /* 3.7:1 */
+		--surface-hover: rgb(255 255 255 / 0.06);
 		--ink: #e6eaf0; /* 13.2:1 */
-		--ink-dim: #b3bdca; /* 8.6:1 */
-		--ink-faint: #9aa5b4; /* 6.5:1 */
+		--text-secondary: #b3bdca; /* 8.6:1 */
+		--text-tertiary: #9aa5b4; /* 6.5:1 */
 		--accent: #8fa6ff; /* 6.9:1 */
-		--accent-bright: #8fa6ff;
-		--accent-soft: rgb(143 166 255 / 0.16);
-		--accent-fill: #4767e0;
-		--on-accent: #ffffff;
-		--text-warning: var(--amber);
-		--red: #ff6b5e; /* 5.9:1 */
-		--amber: #f2b53a;
+		--accent-fill: #4767e0; /* reads as active on the dark panel */
+		--accent-soft: rgb(var(--accent-rgb) / 0.16);
+		--on-accent: #ffffff; /* 4.9:1 on the fill */
+		--caution: #f2b53a; /* marks and words, 8.7:1 */
+		--caution-text: #f2b53a;
+		--alarm: #ff6b5e; /* 5.7:1 */
 		--pos: #c9a7e0;
 		--neg: #8fd0a4;
+		--agent: #7fd6e8; /* 9.0:1 */
+		--agent-soft: rgb(var(--agent-rgb) / 0.12);
 		--bg-rgb: 17 22 29;
+		--panel-rgb: 27 34 44;
 		--ink-rgb: 230 234 240;
 		--accent-rgb: 143 166 255;
-		--paper-rgb: 27 34 44;
-		--surface-hover: rgb(255 255 255 / 0.06);
-		--text-primary: var(--ink);
-		--text-secondary: var(--ink-dim);
-		--text-tertiary: var(--ink-faint);
-		--text-accent: var(--accent);
-		--warn: var(--amber);
-		--text-danger: #ff8a7e; /* 7.0:1 */
-		--focus-ring: var(--accent);
-		--agent: #7fd6e8; /* 9.0:1 */
 		--agent-rgb: 127 214 232;
-		--agent-soft: rgb(var(--agent-rgb) / 0.12);
 		--series-1: #8ab8f0;
-		--series-2: #ffb24d;
-		--series-3: #f08cd2;
-		--series-4: #8fd0a4;
-		--series-5: #e3d36a;
+		--series-2: #5fc7b3;
+		--series-3: #d39be0;
+		--series-4: #b9cc6a;
+		--series-5: #e3c26a;
 		--series-6: #b4c1cd;
-		--dyn-v-low: #e07a4f;
 		--dyn-v-neutral: rgb(214 219 224 / 0.92);
-		--dyn-v-high: #c9a7e0;
 		--dyn-speed-under: #8de7f7;
 		--dyn-speed-over: #f08cd2;
-		--diagram-bus-stroke: var(--ink-faint);
-		--mc-ground-stroke: var(--ink-dim);
+		--diagram-bus-stroke: var(--text-tertiary);
+		--mc-ground-stroke: var(--text-secondary);
+		--glass: rgb(var(--panel-rgb) / 0.7);
+		--tellegen-ramp: linear-gradient(
+			90deg,
+			rgb(18 130 123),
+			rgb(58 154 129),
+			rgb(113 174 139),
+			rgb(161 193 161),
+			rgb(206 215 195),
+			rgb(245 239 234)
+		);
+		--tellegen-demand-ramp: linear-gradient(
+			90deg,
+			rgb(18 130 123) 0%,
+			rgb(58 154 129) 4%,
+			rgb(113 174 139) 16%,
+			rgb(161 193 161) 36%,
+			rgb(206 215 195) 64%,
+			rgb(245 239 234) 100%
+		);
 		--elev-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.35);
-		--elev-2: var(--elev-1);
-		--elev-cue: var(--elev-1);
-		--elev-menu: var(--elev-1);
-		--elev-tooltip: var(--elev-1);
 		/* the light form derives from --ink-rgb, which would glow here */
 		--shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.5);
+	}
+}
+
+/* Glass popups: translucent and blurred over the map when the viewer keeps the
+   setting on (the provider writes data-glass), opaque for anyone who asks the
+   system for less transparency. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+	@media not (prefers-reduced-transparency: reduce) {
+		.tellegen[data-glass] :where(.glass, .deck-tooltip) {
+			background: var(--glass) !important;
+			-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+			backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+		}
 	}
 }
 
@@ -330,12 +335,12 @@
 	-webkit-appearance: none;
 	max-width: 100%;
 	padding: 4px 26px 4px 8px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-control);
-	background-color: var(--surface-control);
+	background-color: var(--raised);
 	background-image:
-		linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%),
-		linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%);
+		linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
+		linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
 	background-position:
 		right 12px center,
 		right 8px center;
@@ -353,7 +358,7 @@
 :where(.tellegen)
 	:where(.panel-frame, .panel-select)
 	:where(select:not([multiple]):hover:not(:disabled)) {
-	border-color: var(--border-strong);
+	border-color: var(--text-tertiary);
 }
 
 :where(.tellegen) :where(.panel-frame, .panel-select) :where(select:disabled) {
@@ -385,7 +390,7 @@
 	:where(.settings-list)
 	:where(.setting > label, .setting > span:first-child, .setting > dt) {
 	min-width: 0;
-	color: var(--text-primary);
+	color: var(--ink);
 }
 :where(.tellegen) :where(.settings-list) :where(.setting > dd, .setting > .value) {
 	margin: 0;
@@ -402,9 +407,9 @@
 	width: var(--settings-control-width, 150px);
 	box-sizing: border-box;
 	min-height: 28px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-control);
-	background-color: var(--surface-control);
+	background-color: var(--raised);
 	color: var(--ink);
 	font: inherit;
 }
@@ -446,11 +451,11 @@
 	display: list-item;
 	line-height: 34px;
 	cursor: pointer;
-	color: var(--text-primary);
+	color: var(--ink);
 	list-style-position: inside;
 }
 :where(.tellegen) :where(.settings-list) :where(select, input, summary, button):focus-visible {
-	outline: 2px solid var(--focus-ring);
+	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
 @media (pointer: coarse) {
@@ -470,7 +475,7 @@
 
 /* Numbers that should line up. The UI face with tabular figures, not monospace. */
 :where(.tellegen) .mono {
-	font-family: var(--font-mono);
+	font-family: var(--font-sans);
 	font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -480,7 +485,7 @@
 :where(.tellegen) samp {
 	font-family: var(--font-code);
 	/* Slightly smaller than the text around it, never under the 12px floor. */
-	font-size: max(0.92em, var(--fs-micro));
+	font-size: max(0.92em, var(--fs-label));
 }
 
 :where(.tellegen) a {
@@ -533,9 +538,7 @@
 		--dur-med: 0.01ms;
 		--dur-slow: 0.01ms;
 		--dur-blink: 0.01ms;
-		--dur-bob: 0.01ms;
-		--delay-panel: 0s;
-		--delay-footer: 0s;
+		--dur-settle: 0.01ms;
 	}
 }
 
@@ -565,8 +568,8 @@
 	font-family: inherit;
 	font-size: var(--fs-label);
 	padding: 3px 8px;
-	background: var(--surface-control);
-	border: 1px solid var(--line);
+	background: var(--raised);
+	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-control);
 	color: var(--text-secondary);
 	cursor: pointer;
@@ -616,10 +619,10 @@
 	place-items: center;
 	width: 16px;
 	height: 16px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--border-strong);
 	border-radius: 999px;
 	color: var(--text-secondary);
-	background: var(--surface-control);
+	background: var(--raised);
 	font-size: var(--fs-label);
 	line-height: 1;
 	cursor: help;
@@ -627,10 +630,10 @@
 
 :where(.tellegen) .segment {
 	display: inline-flex;
-	border: 1px solid var(--line);
+	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-control);
 	overflow: hidden;
-	background: var(--surface-control);
+	background: var(--raised);
 }
 
 :where(.tellegen) .segment button {
@@ -661,8 +664,8 @@
 	font-family: inherit;
 	font-size: var(--fs-label);
 	padding: 4px 10px;
-	background: var(--surface-control);
-	border: 1px solid var(--line);
+	background: var(--raised);
+	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-control);
 	color: var(--ink);
 	cursor: pointer;
@@ -690,7 +693,7 @@
 
 /* Keyboard focus ring: one accent ring for every interactive element. */
 :where(.tellegen) :focus-visible {
-	outline: 2px solid var(--focus-ring);
+	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
 
@@ -752,7 +755,7 @@
 :where(.tellegen) .pill-experimental {
 	display: inline-block;
 	padding: 0 6px;
-	border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+	border: 1px solid color-mix(in srgb, var(--caution) 60%, transparent);
 	border-radius: var(--radius-control);
 	background: rgb(var(--ink-rgb) / 0.06);
 	color: var(--text-secondary);
@@ -768,11 +771,11 @@
 	background: var(--panel) !important;
 	border: 1px solid var(--line);
 	color: var(--ink) !important;
-	font-family: var(--font-display);
+	font-family: var(--font-sans);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 	line-height: 1.5;
 	padding: 8px 10px !important;
 	border-radius: var(--radius-control);
-	box-shadow: var(--elev-tooltip);
+	box-shadow: var(--elev-1);
 }

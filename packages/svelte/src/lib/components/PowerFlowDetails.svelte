@@ -108,7 +108,7 @@
 	}
 	h3 {
 		margin: 0 0 var(--space-lg);
-		font-size: var(--fs-heading);
+		font-size: var(--fs-title);
 		font-weight: 600;
 	}
 	h3 span {
@@ -122,7 +122,7 @@
 		margin: 0;
 		display: grid;
 		gap: var(--space-xs);
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		line-height: var(--lh-normal);
 	}
 	dl > div {
@@ -137,7 +137,7 @@
 	dd {
 		margin: 0;
 		text-align: right;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-variant-numeric: tabular-nums;
 	}
 </style>

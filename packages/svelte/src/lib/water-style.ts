@@ -77,7 +77,7 @@ export function waterLinkColor(kind: string, closed: boolean): RGBA {
 }
 // Junction pressure: red at or below zero; otherwise light to dark blue
 // over the run's positive range, so the variation within a network reads.
-export const NO_PRESSURE: RGBA = [215, 38, 30, 245];
+export const NO_PRESSURE: RGBA = [179, 38, 30, 245];
 export const UNDEFINED_PRESSURE: RGBA = [145, 148, 154, 235];
 export const PRESSURE_STOPS: RGBA[] = [
 	[214, 234, 246, 235],
