@@ -142,6 +142,8 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	const note = page.getByRole('complementary', { name: 'Learn more', exact: true });
 	await expect(note.getByRole('heading', { name: 'AC power flow', exact: true })).toBeVisible();
 	await expect(note.getByRole('heading', { name: /DC optimal power flow/ })).toHaveCount(0);
+	await learnMore.click();
+	await expect(learnMore).toHaveAttribute('aria-expanded', 'false');
 	await page.getByRole('button', { name: 'Return to live case', exact: true }).click();
 	await expectMenuRow(page, 'Calculation', 'Learn more', 'menuitemcheckbox');
 	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
