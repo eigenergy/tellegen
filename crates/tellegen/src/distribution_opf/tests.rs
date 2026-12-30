@@ -972,6 +972,7 @@ fn the_nonlinear_report_lists_the_zone_bases_of_its_coordinates() {
     assert!(!zones.is_empty());
     assert!(zones[0]["voltage_base_v"].as_f64().unwrap() > 0.0);
     assert!(zones[0]["power_rule"].is_string());
+    assert_eq!(zones[0]["weakly_based"], json!(false));
     let (a, b) = (
         zonal["objective_value"].as_f64().unwrap(),
         global["objective_value"].as_f64().unwrap(),

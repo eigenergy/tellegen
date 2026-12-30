@@ -125,7 +125,7 @@
 					/>
 				</label>
 				<label>
-					Low voltage up to (V)<input
+					Low voltage up to (V, line to line)<input
 						type="number"
 						step="any"
 						min="0"
@@ -143,8 +143,9 @@
 					/>
 				</label>
 				<p>
-					A zone with a source, or above the low voltage limit, keeps the fixed base. A zone without
-					conductor or transformer ratings uses the last one.
+					A zone keeps the fixed base when it has a source, when it is above the low voltage limit,
+					or when no isolating transformer touches it. A zone without conductor or transformer
+					ratings uses the last one.
 				</p>
 			</details>
 		{/if}

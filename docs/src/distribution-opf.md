@@ -261,8 +261,8 @@ one base for the network, per unit by voltage zone, or per unit by zone
 ampacity. The model and its limits are the same in every
 choice. The number of iterations can differ, and a case with several local
 optima can end in a different one. The result panel lists each zone with its
-voltage base, its power base and where the power base came from, and says
-when a zone has no rated line to take a base from.
+voltage base, its power base and where the power base came from. A warning
+above the list says when a zone has no rated line or switch to take a base from.
 
 Switch between **Baseline**, the estimated or solved point and **AC check**.
 The drawing and tables follow the selected point. **Refine with nonlinear
