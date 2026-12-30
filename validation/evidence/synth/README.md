@@ -202,8 +202,8 @@ converges with six buses above 1.1 pu (below).
 | United States | 3 | 2 | On the app's outline, seed 2026 converges with 6 buses above 1.1 pu, up to 1.76 pu |
 
 The six buses lie between central Pennsylvania and northern Virginia, in the
-Eastern area; 18 buses from Pennsylvania to Tennessee leave the 0.95–1.05 pu
-planning band. A flat start reaches the same solution, so the result does
+Eastern area; 18 buses from Pennsylvania to Tennessee are outside
+0.95–1.05 pu. A flat start reaches the same solution, so the result does
 not come from the stored starting point. Every other run that converged
 stays inside 0.9–1.1 pu.
 
