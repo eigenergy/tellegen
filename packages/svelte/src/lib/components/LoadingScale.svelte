@@ -114,7 +114,7 @@
 		border: 0;
 		border-radius: var(--radius-sm);
 		background: none;
-		color: var(--text-accent);
+		color: var(--accent);
 		cursor: pointer;
 	}
 	button:hover {

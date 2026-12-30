@@ -250,7 +250,7 @@
 		background: var(--accent-soft);
 	}
 	.learn :global([data-sym][data-active]) {
-		color: var(--text-accent);
+		color: var(--accent);
 		box-shadow: 0 0 0 2px var(--accent-soft);
 	}
 	button {

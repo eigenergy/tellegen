@@ -29,7 +29,7 @@
 		background: var(--panel);
 		border: 1px solid var(--accent);
 		border-radius: var(--radius-control);
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: 12px;
 		box-shadow: var(--elev-1);
 		pointer-events: none;

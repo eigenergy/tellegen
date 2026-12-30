@@ -28,6 +28,6 @@
 
 	.restore-defaults:hover {
 		border-color: var(--accent);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 </style>

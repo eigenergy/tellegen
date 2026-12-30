@@ -227,7 +227,7 @@
 		padding: 0;
 		border: 0;
 		background: none;
-		color: var(--text-accent);
+		color: var(--accent);
 		font: inherit;
 		font-size: var(--fs-label);
 		cursor: pointer;

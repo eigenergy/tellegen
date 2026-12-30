@@ -368,7 +368,7 @@
 		padding: 4px 6px;
 		border: 0;
 		background: none;
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.panel-content {
 		min-height: 0;

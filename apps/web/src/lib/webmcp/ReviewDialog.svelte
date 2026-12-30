@@ -85,7 +85,7 @@
 	}
 	.confirm {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-weight: 600;
 	}
 </style>

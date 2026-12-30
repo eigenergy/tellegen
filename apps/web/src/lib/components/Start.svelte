@@ -275,7 +275,7 @@
 			background var(--dur-fast);
 	}
 	button:hover {
-		color: var(--text-accent);
+		color: var(--accent);
 		border-color: var(--accent);
 	}
 	.primary {
@@ -367,7 +367,7 @@
 		width: 100%;
 		text-align: left;
 		justify-content: space-between;
-		color: var(--text-accent);
+		color: var(--accent);
 		background: none;
 		border-color: transparent;
 		padding-inline: 4px;

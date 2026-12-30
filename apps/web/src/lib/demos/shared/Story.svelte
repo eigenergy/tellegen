@@ -1123,7 +1123,7 @@
 		font-size: calc(var(--s-title) * 0.92);
 		font-weight: 600;
 		letter-spacing: -0.01em;
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration-thickness: 0.06em;
 		text-underline-offset: 0.18em;
 		overflow-wrap: anywhere;

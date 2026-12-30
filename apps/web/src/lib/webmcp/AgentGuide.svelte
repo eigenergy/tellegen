@@ -318,7 +318,7 @@
 		}
 	}
 	a {
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: none;
 	}
 	a:hover {

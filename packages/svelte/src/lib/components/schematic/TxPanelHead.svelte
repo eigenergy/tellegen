@@ -58,12 +58,12 @@
 		white-space: nowrap;
 	}
 	.chip.stale {
-		color: var(--text-accent);
+		color: var(--accent);
 		background: var(--accent-soft);
 	}
 	.docs {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: none;
 	}
 	.docs:hover {

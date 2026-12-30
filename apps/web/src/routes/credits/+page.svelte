@@ -230,7 +230,7 @@
 	.back {
 		display: inline-block;
 		margin-bottom: 26px;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: var(--fs-body);
 		text-decoration: none;
 	}

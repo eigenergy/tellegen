@@ -2902,7 +2902,7 @@
 		background: var(--panel);
 		border: 1px solid var(--accent);
 		border-radius: var(--radius-control);
-		color: var(--text-accent);
+		color: var(--accent);
 		font-family: inherit;
 		font-size: 12px;
 		cursor: pointer;

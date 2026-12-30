@@ -88,7 +88,7 @@
 	.accent[aria-pressed='true'] {
 		background: var(--accent-soft);
 		border-color: var(--accent);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.plain {
 		background: transparent;

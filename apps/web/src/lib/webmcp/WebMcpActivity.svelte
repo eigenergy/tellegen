@@ -466,7 +466,7 @@
 	}
 	nav .export {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	nav {
@@ -539,7 +539,7 @@
 		cursor: pointer;
 	}
 	.welcome .welcome-go {
-		color: var(--text-accent);
+		color: var(--accent);
 		font-weight: 500;
 	}
 	.welcome .welcome-close {
@@ -592,7 +592,7 @@
 
 	.chip-status[data-status='applied'] {
 		border-color: var(--accent);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	.chip-status[data-status='rejected'],
@@ -656,13 +656,13 @@
 
 	.apply {
 		border-color: var(--accent);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	.apply:hover,
 	.reject:hover {
 		border-color: var(--accent);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	ol {

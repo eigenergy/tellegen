@@ -101,7 +101,7 @@
 		margin: 10px 0;
 	}
 	a {
-		color: var(--text-accent);
+		color: var(--accent);
 		text-underline-offset: 3px;
 	}
 	.back {

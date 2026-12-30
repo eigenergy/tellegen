@@ -278,7 +278,7 @@
 		color: var(--alarm);
 	}
 	.warning span:last-child {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.inactive,
 	.missing,

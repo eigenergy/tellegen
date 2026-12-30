@@ -2566,7 +2566,7 @@
 		min-width: 44px;
 	}
 	.toolbar.compact button[aria-expanded='true'] {
-		color: var(--text-accent);
+		color: var(--accent);
 		background: var(--accent-soft);
 	}
 	.compact .controls {
@@ -2740,7 +2740,7 @@
 	}
 	.segmented button[aria-pressed='true'] {
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.gauges {
 		position: absolute;
@@ -2945,7 +2945,7 @@
 	}
 	.key-heading .docs {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: none;
 	}
 	.key-heading .docs:hover {

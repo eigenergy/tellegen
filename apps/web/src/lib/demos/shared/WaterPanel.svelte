@@ -644,7 +644,7 @@
 	.link {
 		min-height: 28px;
 		padding: 0 10px;
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	.results {
@@ -802,7 +802,7 @@
 		color: var(--text-secondary);
 	}
 	.assumption a {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.assumption .value {
 		max-width: 50%;

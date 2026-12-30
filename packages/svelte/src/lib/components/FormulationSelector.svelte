@@ -208,7 +208,7 @@
 
 	.segmented button[aria-pressed='true'] {
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	.segmented button[aria-disabled='true'] {

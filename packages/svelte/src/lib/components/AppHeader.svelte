@@ -1317,7 +1317,7 @@
 
 	.edited {
 		flex: none;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: var(--fs-label);
 		font-weight: 500;
 		white-space: nowrap;
@@ -1356,7 +1356,7 @@
 	.tool[aria-pressed='true'] {
 		border-color: var(--line);
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	kbd {

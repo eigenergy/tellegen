@@ -515,7 +515,7 @@
 		display: grid;
 		place-items: center;
 		width: 14px;
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	/* A list with nothing to check has no gutter. */
 	.list:not(:has(> [aria-checked], > .sub > [aria-checked])) > [data-row],

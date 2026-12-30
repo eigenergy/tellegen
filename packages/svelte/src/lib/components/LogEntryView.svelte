@@ -133,7 +133,7 @@
 		border: 0;
 		background: none;
 		font: inherit;
-		color: var(--text-accent);
+		color: var(--accent);
 		cursor: pointer;
 	}
 	.toggle:first-of-type {

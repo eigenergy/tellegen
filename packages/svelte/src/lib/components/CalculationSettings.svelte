@@ -707,7 +707,7 @@
 		border: 0;
 		border-radius: var(--radius-control);
 		background: none;
-		color: var(--text-accent);
+		color: var(--accent);
 		font: inherit;
 		font-weight: 600;
 		cursor: pointer;

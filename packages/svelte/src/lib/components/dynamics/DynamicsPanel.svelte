@@ -497,7 +497,7 @@
 		border: none;
 		background: none;
 		padding: 0;
-		color: var(--text-accent);
+		color: var(--accent);
 		cursor: pointer;
 		font: inherit;
 	}

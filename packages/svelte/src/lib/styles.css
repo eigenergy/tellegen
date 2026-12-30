@@ -534,7 +534,7 @@
 }
 
 :where(.tellegen) a {
-	color: var(--text-accent);
+	color: var(--accent);
 	text-decoration: none;
 }
 
@@ -622,7 +622,7 @@
 
 :where(.tellegen) .mode > button:hover {
 	border-color: var(--accent);
-	color: var(--text-accent);
+	color: var(--accent);
 }
 
 :where(.tellegen) .display-mode {
@@ -718,7 +718,7 @@
 
 :where(.tellegen) .reset:hover {
 	border-color: var(--accent);
-	color: var(--text-accent);
+	color: var(--accent);
 }
 
 :where(.tellegen) .blink {

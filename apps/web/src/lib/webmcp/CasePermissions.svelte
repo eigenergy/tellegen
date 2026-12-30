@@ -160,7 +160,7 @@
 		}
 	}
 	button[aria-pressed='true'] {
-		color: var(--text-accent);
+		color: var(--accent);
 		border-color: var(--accent);
 	}
 </style>

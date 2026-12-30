@@ -126,7 +126,7 @@
 	}
 	.peak strong {
 		font-weight: 500;
-		color: var(--text-accent);
+		color: var(--accent);
 		overflow-wrap: anywhere;
 	}
 	.peak:hover strong {

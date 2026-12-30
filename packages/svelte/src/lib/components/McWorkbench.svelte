@@ -572,7 +572,7 @@
 	.kpi.warning .value,
 	.warning .sev,
 	.warning .num {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.ok {
 		color: var(--pos);

@@ -476,7 +476,7 @@
 		font-weight: 400;
 	}
 	button[aria-pressed='true'] {
-		color: var(--text-accent);
+		color: var(--accent);
 		font-weight: 600;
 	}
 	.away {
@@ -494,7 +494,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	/* The open tab is underlined in the accent, the one place it appears here. */
 	button[aria-pressed='true']::after {

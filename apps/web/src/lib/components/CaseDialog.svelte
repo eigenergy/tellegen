@@ -485,10 +485,10 @@
 	.choice:enabled:hover,
 	.choice:focus-visible {
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	a {
-		color: var(--text-accent);
+		color: var(--accent);
 		display: inline-block;
 		padding-top: 20px;
 		min-height: 44px;
@@ -508,7 +508,7 @@
 	}
 	.export-help summary {
 		cursor: pointer;
-		color: var(--text-accent);
+		color: var(--accent);
 		width: fit-content;
 		padding-block: 5px;
 	}

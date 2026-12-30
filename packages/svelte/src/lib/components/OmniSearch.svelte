@@ -152,7 +152,7 @@
 		color: var(--alarm);
 	}
 	.hint.warning {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.empty,
 	.more {

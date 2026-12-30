@@ -87,6 +87,6 @@
 		outline-offset: 2px;
 	}
 	svg {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 </style>

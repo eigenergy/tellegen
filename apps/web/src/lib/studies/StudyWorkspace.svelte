@@ -1326,7 +1326,7 @@
 		color: var(--text-secondary);
 	}
 	.storage > button:hover:enabled {
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: underline;
 	}
 	.file-button {
@@ -1452,7 +1452,7 @@
 		background: none;
 		border: 0;
 		padding: 6px 0;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: 12px;
 	}
 	button:focus-visible,

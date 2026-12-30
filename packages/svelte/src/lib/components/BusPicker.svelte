@@ -290,7 +290,7 @@
 	}
 	li.active {
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	.empty {

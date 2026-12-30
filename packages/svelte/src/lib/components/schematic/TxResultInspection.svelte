@@ -346,7 +346,7 @@
 		padding: 1px 8px;
 		border-radius: var(--radius-full);
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	dt,
 	th {
