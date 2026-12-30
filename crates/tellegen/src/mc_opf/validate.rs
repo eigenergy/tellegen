@@ -22,17 +22,97 @@ fn value(p: &Pair, x: &[f64]) -> C {
 fn array(v: C, base: f64) -> [f64; 2] {
     [v.re * base, v.im * base]
 }
+/// The physical scale the equality residuals are measured against, in the
+/// working per-unit system: the largest source voltage, the apparent power
+/// the devices exchange, and their ratio. It comes from the network and the
+/// point, so the verdict does not move with the bases the solve ran in.
+#[derive(Clone, Copy)]
+struct Reference {
+    voltage: f64,
+    current: f64,
+    power: f64,
+}
+impl Reference {
+    /// One working unit: the residuals of a point that has no reference yet.
+    const UNIT: Self = Self {
+        voltage: 1.0,
+        current: 1.0,
+        power: 1.0,
+    };
+    fn calc(model: &Model, x: &[f64], voltage: &[C]) -> Self {
+        let prep = &model.prep;
+        let across = |positive: usize, negative: Option<usize>| {
+            voltage[positive] - negative.map_or(C::new(0.0, 0.0), |n| voltage[n])
+        };
+        let mut source = 0.0_f64;
+        let mut exchanged = 0.0;
+        for (dev, cols) in prep.devices.iter().zip(&model.devices) {
+            for (k, coil) in dev.coils.iter().enumerate() {
+                let u = across(coil.positive, coil.negative);
+                if dev.kind == McOpfDeviceKind::Source {
+                    source = source.max(u.norm());
+                }
+                exchanged += (u * value(&cols.current[k], x).conj()).norm();
+            }
+        }
+        if source == 0.0 {
+            source = voltage.iter().map(|v| v.norm()).fold(0.0, f64::max);
+        }
+        let voltage = if source > 0.0 { source } else { 1.0 };
+        // Generation and consumption each count the exchanged power once.
+        // One volt-ampere keeps a network at rest on a finite scale.
+        let power = (exchanged / 2.0).max(1.0 / prep.bases.power_base_va);
+        Self {
+            voltage,
+            current: power / voltage,
+            power,
+        }
+    }
+    /// Each scale on its own: the current is not the ratio of the other two,
+    /// which can be smaller than one working unit.
+    fn at_least_working_units(self) -> Self {
+        Self {
+            voltage: self.voltage.max(1.0),
+            current: self.current.max(1.0),
+            power: self.power.max(1.0),
+        }
+    }
+}
+/// The rule a point is judged by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rule {
+    /// Every residual against the network's own scale, or its own bound.
+    Physical,
+    /// For a report saved before the references were recorded. It was accepted
+    /// against its working bases, so no residual is measured against less than
+    /// one working unit. That never refuses a point the older rule accepted.
+    AtLeastWorkingUnits,
+}
+/// The reference power of a device ledger, volt-amperes: `Reference::calc` in
+/// SI units, for a saved report as well as for a point just solved.
+pub(super) fn calc_reference_power_va(devices: &[McOpfDeviceResult]) -> f64 {
+    let exchanged: f64 = devices
+        .iter()
+        .flat_map(|d| &d.coil_power_va)
+        .map(|[p, q]| p.hypot(*q))
+        .sum();
+    (exchanged / 2.0).max(1.0)
+}
 struct Checks {
     residuals: McOpfResiduals,
+    reference: Reference,
+    rule: Rule,
     tolerance: f64,
     component: String,
     axis: Option<String>,
     violations: std::collections::BTreeMap<&'static str, McOpfViolation>,
 }
 impl Checks {
-    fn new(tolerance: f64) -> Self {
+    fn new(rule: Rule, tolerance: f64) -> Self {
         Self {
+            rule,
             residuals: McOpfResiduals::default(),
+            reference: Reference::UNIT,
             tolerance,
             component: "instance".into(),
             axis: None,
@@ -89,12 +169,26 @@ impl Checks {
         *target = target.max(value);
         Ok(())
     }
-    fn cap(
-        &mut self,
-        quantity: &'static str,
-        value: f64,
-        limit: Option<f64>,
-    ) -> Result<(), McOpfError> {
+    /// A current balance residual, against the reference current.
+    fn kcl(&mut self, working: f64) -> Result<(), McOpfError> {
+        self.mismatch("kcl_pu", working / self.reference.current)
+    }
+    /// A voltage equation residual, against the reference voltage.
+    fn kvl(&mut self, working: f64) -> Result<(), McOpfError> {
+        self.mismatch("kvl_pu", working / self.reference.voltage)
+    }
+    /// A power definition residual, against the reference power.
+    fn power_link(&mut self, working: f64) -> Result<(), McOpfError> {
+        self.mismatch("power_link_pu", working / self.reference.power)
+    }
+    /// A prescribed power residual, against the reference power.
+    fn prescribed(&mut self, working: f64) -> Result<(), McOpfError> {
+        self.mismatch("prescribed_power_pu", working / self.reference.power)
+    }
+    /// An upper limit. A zero limit has no relative measure, so its excess
+    /// is measured against `scale`, the reference of its unit.
+    fn cap(&mut self, value: f64, limit: Option<f64>, scale: f64) -> Result<(), McOpfError> {
+        let quantity = "relative_limit_violation";
         if !value.is_finite() {
             return self.mismatch(quantity, value);
         }
@@ -102,7 +196,7 @@ impl Checks {
             self.mismatch(
                 quantity,
                 if limit == 0.0 {
-                    value.max(0.0)
+                    value.max(0.0) / scale
                 } else {
                     (value / limit - 1.0).max(0.0)
                 },
@@ -110,23 +204,45 @@ impl Checks {
         }
         Ok(())
     }
+    /// A two sided limit, each side relative to its own bound. A zero bound
+    /// has no relative measure, so its excess is measured against `scale`: the
+    /// reference of its unit, or one for a ratio or an angle.
     fn interval(
         &mut self,
-        quantity: &'static str,
         value: f64,
         lo: Option<f64>,
         hi: Option<f64>,
+        scale: f64,
     ) -> Result<(), McOpfError> {
+        let quantity = "relative_limit_violation";
         if !value.is_finite() {
             return self.mismatch(quantity, value);
         }
-        if let Some(lo) = lo {
-            self.mismatch(quantity, (lo - value).max(0.0) / lo.abs().max(1.0))?;
-        }
-        if let Some(hi) = hi {
-            self.mismatch(quantity, (value - hi).max(0.0) / hi.abs().max(1.0))?;
+        let measure = |bound: f64| {
+            let own = if bound == 0.0 { scale } else { bound.abs() };
+            match self.rule {
+                Rule::Physical => own,
+                Rule::AtLeastWorkingUnits => own.max(1.0),
+            }
+        };
+        let (below, above) = (
+            lo.map(|lo| (lo - value).max(0.0) / measure(lo)),
+            hi.map(|hi| (value - hi).max(0.0) / measure(hi)),
+        );
+        for excess in below.into_iter().chain(above) {
+            self.mismatch(quantity, excess)?;
         }
         Ok(())
+    }
+    /// Record the reference and the largest equation residuals in SI units.
+    fn record(&mut self, voltage_base_v: f64, power_base_va: f64) {
+        let r = self.reference;
+        let residuals = &mut self.residuals;
+        residuals.reference_voltage_v = r.voltage * voltage_base_v;
+        residuals.reference_power_va = r.power * power_base_va;
+        residuals.kcl_a = residuals.kcl_pu * r.current * power_base_va / voltage_base_v;
+        residuals.kvl_v = residuals.kvl_pu * r.voltage * voltage_base_v;
+        residuals.power_link_va = residuals.power_link_pu * r.power * power_base_va;
     }
     fn finish(self) -> Result<McOpfResiduals, McOpfError> {
         if !self.violations.is_empty() {
@@ -144,7 +260,18 @@ pub(super) fn check(
     solver_objective: f64,
     tolerance: f64,
 ) -> Result<Checked, McOpfError> {
-    check_with(model, x, Some(solver_objective), tolerance)
+    check_saved(model, x, solver_objective, Rule::Physical, tolerance)
+}
+
+/// `check` for a saved point, under the rule its report version calls for.
+pub(super) fn check_saved(
+    model: &Model,
+    x: &[f64],
+    objective: f64,
+    rule: Rule,
+    tolerance: f64,
+) -> Result<Checked, McOpfError> {
+    check_with(model, x, Some(objective), rule, tolerance)
 }
 
 /// The residuals of a stopped solve's last point, without a verdict: no
@@ -152,16 +279,17 @@ pub(super) fn check(
 /// stopped from its callback). A nonfinite point or one outside a load
 /// law's domain is still refused.
 pub(super) fn check_stopped(model: &Model, x: &[f64]) -> Result<Checked, McOpfError> {
-    check_with(model, x, None, f64::INFINITY)
+    check_with(model, x, None, Rule::Physical, f64::INFINITY)
 }
 
 fn check_with(
     model: &Model,
     x: &[f64],
     solver_objective: Option<f64>,
+    rule: Rule,
     tolerance: f64,
 ) -> Result<Checked, McOpfError> {
-    let mut checks = Checks::new(tolerance);
+    let mut checks = Checks::new(rule, tolerance);
     if x.len() != model.problem.n
         || x.iter().any(|x| !x.is_finite())
         || solver_objective.is_some_and(|o| !o.is_finite())
@@ -187,6 +315,11 @@ fn check_with(
     let sb = prep.bases.power_base_va;
     let ib = sb / prep.bases.voltage_base_v;
     let voltage: Vec<_> = model.voltage.iter().map(|v| value(v, x)).collect();
+    checks.reference = Reference::calc(model, x, &voltage);
+    if rule == Rule::AtLeastWorkingUnits {
+        checks.reference = checks.reference.at_least_working_units();
+    }
+    let reference = checks.reference;
     let mut kcl = vec![C::new(0.0, 0.0); voltage.len()];
     let mut branches = Vec::new();
     for ((br, cols), power_columns) in prep
@@ -206,10 +339,7 @@ fn check_with(
                     .enumerate()
                     .map(|(j, i)| C::new(br.r[k][j], br.x[k][j]) * i)
                     .sum();
-                checks.mismatch(
-                    "kvl_pu",
-                    (voltage[br.from[k]] - voltage[br.to[k]] - drop).norm(),
-                )?;
+                checks.kvl((voltage[br.from[k]] - voltage[br.to[k]] - drop).norm())?;
             }
             for (end, nodes, g, b, sign) in [
                 (0, &br.from, &br.g_from, &br.b_from, 1.0),
@@ -231,15 +361,11 @@ fn check_with(
                 };
                 let p = voltage[nodes[k]] * current.conj();
                 kcl[nodes[k]] -= current;
-                checks.cap(
-                    "relative_limit_violation",
-                    current.norm(),
-                    br.current_max[k],
-                )?;
-                checks.cap("relative_limit_violation", p.norm(), br.apparent_max[k])?;
+                checks.cap(current.norm(), br.current_max[k], reference.current)?;
+                checks.cap(p.norm(), br.apparent_max[k], reference.power)?;
                 if let Some(indices) = power_columns[k][end] {
                     for (index, physical) in indices.into_iter().zip([p.re, p.im]) {
-                        checks.mismatch("power_link_pu", x[index] - physical)?;
+                        checks.power_link(x[index] - physical)?;
                     }
                 }
                 ends[end].push(current);
@@ -288,12 +414,20 @@ fn check_with(
         };
         let alpha = model.transformer_tap[index].map_or(1.0, |id| x[id]);
         if let Some([lo, hi]) = tx.tap_bounds {
-            checks.interval("relative_limit_violation", alpha, Some(lo), Some(hi))?;
+            checks.interval(alpha, Some(lo), Some(hi), 1.0)?;
         }
         for (j, row) in tx.equations.iter().enumerate() {
             checks.at(tx.identity.clone(), Some(format!("equation:{j}")));
             let dynamic = tx.tap_equations.get(j).map_or(C::new(0.0, 0.0), &evaluate);
-            checks.mismatch("kvl_pu", (evaluate(row) + alpha * dynamic).norm())?;
+            // A row with no voltage term balances winding currents.
+            let balance = row.voltage.is_empty()
+                && tx.tap_equations.get(j).is_none_or(|d| d.voltage.is_empty());
+            let residual = (evaluate(row) + alpha * dynamic).norm();
+            if balance {
+                checks.kcl(residual)?;
+            } else {
+                checks.kvl(residual)?;
+            }
         }
         let mut powers = Vec::new();
         for (coil, &current) in tx.coils.iter().zip(&currents) {
@@ -319,10 +453,10 @@ fn check_with(
                 current_limit_a: port.current_max.map(|i| i * ib),
                 apparent_limit_va: port.apparent_max.map(|s| s * sb),
             });
-            checks.cap("relative_limit_violation", i.norm(), port.current_max)?;
-            checks.cap("relative_limit_violation", p.norm(), port.apparent_max)?;
+            checks.cap(i.norm(), port.current_max, reference.current)?;
+            checks.cap(p.norm(), port.apparent_max, reference.power)?;
             if let Some(ids) = ids {
-                checks.mismatch("power_link_pu", (p - C::new(x[ids[0]], x[ids[1]])).norm())?;
+                checks.power_link((p - C::new(x[ids[0]], x[ids[1]])).norm())?;
             }
         }
         transformers.push(super::McOpfTransformerResult {
@@ -370,7 +504,7 @@ fn check_with(
     for (dev, cols) in prep.devices.iter().zip(&model.devices) {
         let service_fraction = if let Some((column, nominal_mw)) = cols.shed {
             checks.at(dev.identity.clone(), None);
-            checks.interval("relative_limit_violation", x[column], Some(0.0), Some(1.0))?;
+            checks.interval(x[column], Some(0.0), Some(1.0), 1.0)?;
             objective +=
                 model.service.expect("service model").coefficient() * nominal_mw * x[column];
             1.0 - x[column]
@@ -391,16 +525,14 @@ fn check_with(
             let current = value(&cols.current[k], x);
             let u = voltage[coil.positive] - coil.negative.map_or(C::new(0.0, 0.0), |n| voltage[n]);
             let p = u * current.conj();
-            checks.mismatch(
-                "power_link_pu",
-                (p - C::new(x[cols.power[k][0]], x[cols.power[k][1]])).norm(),
-            )?;
+            checks.power_link((p - C::new(x[cols.power[k][0]], x[cols.power[k][1]])).norm())?;
             if let Some(law) = &coil.load_law {
                 let ratio = u.norm() / law.nominal;
                 if let Some(admittance) = law.calc_impedance_admittance() {
+                    // A constant impedance law prescribes the coil current.
                     checks.mismatch(
                         "prescribed_power_pu",
-                        (current - service_fraction * admittance * u).norm(),
+                        (current - service_fraction * admittance * u).norm() / reference.current,
                     )?;
                 } else {
                     if ratio <= 0.0 && law.terms.iter().flatten().any(|t| t[1] != 0.0) {
@@ -411,23 +543,18 @@ fn check_with(
                     }
                     // PowerIO's one load law evaluation.
                     let target = law.calc_power(u.norm()).map(|(power, _)| power);
-                    checks.mismatch(
-                        "prescribed_power_pu",
-                        (p - service_fraction * C::new(target[0], target[1])).norm(),
-                    )?;
+                    checks
+                        .prescribed((p - service_fraction * C::new(target[0], target[1])).norm())?;
                 }
             } else if let Some(target) = coil.prescribed {
-                checks.mismatch(
-                    "prescribed_power_pu",
-                    (p - service_fraction * C::new(target[0], target[1])).norm(),
-                )?;
+                checks.prescribed((p - service_fraction * C::new(target[0], target[1])).norm())?;
             }
-            checks.interval("relative_limit_violation", p.re, coil.p_min, coil.p_max)?;
-            checks.interval("relative_limit_violation", p.im, coil.q_min, coil.q_max)?;
-            checks.cap("relative_limit_violation", current.norm(), coil.current_max)?;
-            checks.cap("relative_limit_violation", p.norm(), coil.apparent_max)?;
+            checks.interval(p.re, coil.p_min, coil.p_max, reference.power)?;
+            checks.interval(p.im, coil.q_min, coil.q_max, reference.power)?;
+            checks.cap(current.norm(), coil.current_max, reference.current)?;
+            checks.cap(p.norm(), coil.apparent_max, reference.power)?;
             if let Some([a, b]) = coil.power_factor_coefficients {
-                checks.mismatch("prescribed_power_pu", (a * p.re + b * p.im).abs())?;
+                checks.prescribed((a * p.re + b * p.im).abs())?;
             }
             for (curve, actual, upper) in [
                 (coil.volt_var.as_ref(), p.im, false),
@@ -438,14 +565,11 @@ fn check_with(
                     let target = curve
                         .calc_control(curve.calc_monitored_voltage(&voltage))
                         .value;
-                    checks.mismatch(
-                        "prescribed_power_pu",
-                        if upper {
-                            (actual - target).max(0.0)
-                        } else {
-                            (actual - target).abs()
-                        },
-                    )?;
+                    checks.prescribed(if upper {
+                        (actual - target).max(0.0)
+                    } else {
+                        (actual - target).abs()
+                    })?;
                 }
             }
             if !model.service.is_some_and(|p| p.minimum()) {
@@ -478,18 +602,14 @@ fn check_with(
             coil_current.push(array(current, ib));
         }
         checks.at(dev.identity.clone(), Some("neutral return".into()));
-        checks.cap(
-            "relative_limit_violation",
-            total.norm(),
-            dev.neutral_current_max,
-        )?;
+        checks.cap(total.norm(), dev.neutral_current_max, reference.current)?;
         if let Some([lo, hi]) = dev.net_active_bounds {
             checks.at(dev.identity.clone(), Some("net active power".into()));
             checks.interval(
-                "relative_limit_violation",
                 coil_power.iter().map(|p| p[0] / sb).sum(),
                 Some(lo),
                 Some(hi),
+                reference.power,
             )?;
         }
         devices.push(McOpfDeviceResult {
@@ -530,7 +650,7 @@ fn check_with(
                 .sum::<C>()
                 .norm()
         };
-        checks.cap("relative_limit_violation", v, limit.upper)?;
+        checks.cap(v, limit.upper, reference.voltage)?;
         if let Some(floor) = limit.lower.filter(|x| *x > 0.0) {
             checks.mismatch("relative_limit_violation", (1.0 - v / floor).max(0.0))?;
         }
@@ -540,12 +660,7 @@ fn check_with(
         let z =
             voltage[angle.first] * voltage[angle.second].conj() * C::from_polar(1.0, -angle.offset);
         if z.norm() > 1e-12 {
-            checks.interval(
-                "relative_limit_violation",
-                z.arg(),
-                Some(angle.lower),
-                Some(angle.upper),
-            )?;
+            checks.interval(z.arg(), Some(angle.lower), Some(angle.upper), 1.0)?;
         }
     }
     let mut power_residuals = powerio_prob::Residuals::default();
@@ -568,7 +683,7 @@ fn check_with(
                     .max(mismatch.im.abs()),
             );
             checks.at(t.bus.clone(), Some(t.terminal.clone()));
-            checks.mismatch("kcl_pu", kcl[i].norm())?;
+            checks.kcl(kcl[i].norm())?;
         }
     }
     if let Some(solver_objective) = solver_objective {
@@ -578,6 +693,7 @@ fn check_with(
             (objective - solver_objective) / objective.abs().max(1.0),
         )?;
     }
+    checks.record(prep.bases.voltage_base_v, sb);
     let residuals = checks.finish()?;
     Ok(Checked {
         voltage,
@@ -592,14 +708,45 @@ fn check_with(
 }
 
 /// Recheck the declared PF using physical ledgers and original input profiles,
-/// independently of prepared coefficients and the expression graph.
+/// independently of prepared coefficients and the expression graph. The scale
+/// comes from the same ledgers, so a solve, a load service run, a dual check
+/// and an import reach one verdict at every working base.
 pub(super) fn check_power_factors(
     network: &powerio::MulticonductorNetwork,
     devices: &[McOpfDeviceResult],
-    power_base: f64,
     tolerance: f64,
 ) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
-    let mut checks = Checks::new(tolerance);
+    check_power_factors_against(
+        network,
+        devices,
+        calc_reference_power_va(devices),
+        tolerance,
+    )
+}
+
+/// `check_power_factors` for a saved report solved at `power_base_va`.
+pub(super) fn check_saved_power_factors(
+    network: &powerio::MulticonductorNetwork,
+    devices: &[McOpfDeviceResult],
+    rule: Rule,
+    power_base_va: f64,
+    tolerance: f64,
+) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
+    let own = calc_reference_power_va(devices);
+    let reference_power_va = match rule {
+        Rule::Physical => own,
+        Rule::AtLeastWorkingUnits => own.max(power_base_va),
+    };
+    check_power_factors_against(network, devices, reference_power_va, tolerance)
+}
+
+fn check_power_factors_against(
+    network: &powerio::MulticonductorNetwork,
+    devices: &[McOpfDeviceResult],
+    reference_power_va: f64,
+    tolerance: f64,
+) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
+    let mut checks = Checks::new(Rule::Physical, tolerance);
     let mut diagnostics = Vec::new();
     for inv in network.ibrs() {
         let Some(pf) = inv
@@ -623,7 +770,7 @@ pub(super) fn check_power_factors(
             // so the declared relation is `a * P - pf * Q = 0`.
             checks.mismatch(
                 "prescribed_power_pu",
-                a * (p / power_base) + b * (q / power_base),
+                a * (p / reference_power_va) + b * (q / reference_power_va),
             )?;
             let apparent = p.hypot(q);
             let achieved = (apparent > 0.).then(|| p.abs() / apparent);

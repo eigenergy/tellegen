@@ -56,7 +56,7 @@ version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
 dependencies = [
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -67,7 +67,7 @@ checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -146,7 +146,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tellegen",
- "walkdir",
+ "walkdir 3.0.0",
 ]
 
 [[package]]
@@ -210,6 +210,16 @@ name = "bytes"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ae3f5d315924270530207e2a68396c3cc547f6dca3fbdca317cfb1a51edb593"
+
+[[package]]
+name = "cc"
+version = "1.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
+dependencies = [
+ "find-msvc-tools",
+ "shlex",
+]
 
 [[package]]
 name = "cfg-if"
@@ -352,7 +362,7 @@ checksum = "9e3856ec917bc75acd6f710368fe26b352b5d274c20642d2c0a3ee620e27f818"
 dependencies = [
  "dispatch2",
  "nix",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -568,7 +578,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -611,9 +621,9 @@ dependencies = [
 
 [[package]]
 name = "feral"
-version = "0.26.0"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25b93cbebe904abe9c9df1948d970776ea96bc60214c5d0e3f5cb02d4c5835c1"
+checksum = "86ad2a5e6b18b3266668eec4c267892acb10fae3d093899a05c2e23bc2765b77"
 dependencies = [
  "feral-amd",
  "feral-amf",
@@ -682,6 +692,12 @@ dependencies = [
  "feral-metis",
  "feral-ordering-core",
 ]
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flate2"
@@ -1141,7 +1157,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
 dependencies = [
  "cfg-if",
- "windows-link",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -1211,7 +1227,7 @@ checksum = "02bd0af71c67b473010cbbc60715ee815645a4dc942899111f494b4b737d6fda"
 dependencies = [
  "libc",
  "wasi",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1317,7 +1333,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1421,9 +1437,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-algorithm"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15e61eddefe319b9ad6d1754de97a9190839ac0a12f246af13874429c81326cb"
+checksum = "d35afacae109c93a480faa6ef3d715f57853a8025be71e4b805f8200c8cb6b7d"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1446,9 +1462,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-common"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4352466a9a7509ea723f75b104fac7c75a230b0e341a6f2b36245913008bf49"
+checksum = "4bbbc10233e1d152f768a3dc7e8d4829c7abb649c3622094d3b763562bce9aa9"
 dependencies = [
  "anstyle",
  "anstyle-query",
@@ -1457,9 +1473,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-convex"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46a5e65218a49a68c9f464b6a2b0240db85e591bca149662502aec0b29ba203b"
+checksum = "5557c20aaf9a19a15dee8c4546c742e5ee909ee4681a33e2d22f75f7475a675e"
 dependencies = [
  "feral",
  "pounce-common",
@@ -1476,9 +1492,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-feral"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96d0497e94bf4f4d8f5893ec5354681e6429e6c127ca3ff0050cc272bfae2a96"
+checksum = "f890f61023801713eb2f7d68adb83607a1344527a320adbb300ea9c82e83545e"
 dependencies = [
  "feral",
  "pounce-common",
@@ -1489,9 +1505,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-l1penalty"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb839bb37c2611ef85a9e6193c630580c4ec464547539c76337473282cb48d6e"
+checksum = "2f9bbfcbbb43373871ac560a6ec35269b38dab849851f255dede63471ac29648"
 dependencies = [
  "pounce-common",
  "pounce-nlp",
@@ -1499,18 +1515,18 @@ dependencies = [
 
 [[package]]
 name = "pounce-linalg"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7761e1405c734ce69f2522786254cd518efb4fbdbb591da506a86041967701c"
+checksum = "77bf3afb20522d56181a7808b756e2db81ffa4a0378a23ea9f26d2c2ac40613c"
 dependencies = [
  "pounce-common",
 ]
 
 [[package]]
 name = "pounce-linsol"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc8ed0f5d693d246c2faca92b8b71aaeaefec7487282ea4aed1b08addf1e9cd4"
+checksum = "1c99fb3de790f3da87e37531ec5e5f726572646b03e719973f237b2b6f71758a"
 dependencies = [
  "pounce-common",
  "pounce-linalg",
@@ -1519,9 +1535,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-nl"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8840fa09d4a425c7d778843d59d293ad44fcd0ad745fb878143ec5210a11eba"
+checksum = "934ecf19b36f1f3674f41e35868ec6aff5f0b0434063bd4f94c7d7e69ac9587a"
 dependencies = [
  "libloading",
  "libm",
@@ -1533,9 +1549,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-nlp"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "838a81c3e5719040965a7817985423d4b733989e5150c1955fcf8aac71b4c4e1"
+checksum = "2bd6dd8fe843dd55c3c990f2c2f60947977d002b4efd0aadc27fd369d8186da1"
 dependencies = [
  "pounce-common",
  "pounce-linalg",
@@ -1544,9 +1560,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-observability"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "feced364430ddf8f520903c028778834a7e4e783f21dab57f3dea95f868e7471"
+checksum = "f919b830f3b52cd505c77e18e66a0b0e845575a076fae862945c38531bb6d089"
 dependencies = [
  "anstyle",
  "anstyle-query",
@@ -1559,9 +1575,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-presolve"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "014c9f33d44fab23a9c1754397c157577f22a9a173ac1370e1b644c209d75608"
+checksum = "77e73bfef2cfc39c5cb5943217b9c031eca328b16206d008aaf03769ba7bdc4e"
 dependencies = [
  "pounce-common",
  "pounce-feral",
@@ -1572,9 +1588,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-qp"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53ee914cb6664fc40fcd5290a20ccdbe883cb0629cddcf9f8fe891964e1e2e5a"
+checksum = "7baa3039f21781462069ed97ef6753bfb4fbdb15cbca9237367349c080b155c4"
 dependencies = [
  "pounce-common",
  "pounce-feral",
@@ -1584,9 +1600,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-restoration"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db200e2bce44576f9831af211ec67287acfa2da4debff3486c84ad57cba75b60"
+checksum = "f69cad72594854cb9a5088fa9cbdc5c0f18b4dae1fb55ac007524d2986d55568"
 dependencies = [
  "pounce-algorithm",
  "pounce-common",
@@ -1600,9 +1616,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-rs"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12496c62ce6332c5c17ea5da17de27c71393dd79a80abfe4f82a56efabd2a892"
+checksum = "51b52ce3596678503b01622942a5ae724427590f46c7beaf3c5efa27a8332bff"
 dependencies = [
  "pounce-algorithm",
  "pounce-common",
@@ -1614,9 +1630,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-sens-core"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9579faf49751a04ba7ec60fc63f93637823350d9a681618d01af7577cecf3543"
+checksum = "13398d3776aa29f542c0cc83ac06980ae9f8d8ad70b586b8e2ba76f011d663b2"
 dependencies = [
  "faer",
  "pounce-common",
@@ -1627,9 +1643,9 @@ dependencies = [
 
 [[package]]
 name = "pounce-solve-report"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d711e0089c403730c10f7fcfb4fa48cd651cb34e97299e3fe6d65ccd5578300d"
+checksum = "5ae01118e306f673361c502260fc26d56a0fc02931815d7a802435013d50fd50"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1642,9 +1658,9 @@ dependencies = [
 
 [[package]]
 name = "powerio"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a697ed0db712f57f36dae662e42bcaf611fa39dab3110df410be6463b1b79d8"
+checksum = "95edb9fbfc6d9d890c813ac490111831cb75b7710bff57f8489d89160568c6ae"
 dependencies = [
  "num-complex",
  "powerio-archive",
@@ -1661,9 +1677,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-archive"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e707fe9e09c57e9f064879958b7c0902daf3295fa6e2baec1291bec3ea134f59"
+checksum = "9a63ccf7a5deace8eeb77a90a36c54193cd0993382a34c7533b1f285d5a208a2"
 dependencies = [
  "memchr",
  "powerio-core",
@@ -1672,9 +1688,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-core"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "473db88a8b7767110f59232acfe3641e9e8c4fe858148e26d88c256645f1b23b"
+checksum = "357d9d57415bdb3dceaf97d2be1789c2c3e6acfe1c78d4d7a1ad1c86ead3e514"
 dependencies = [
  "errno",
  "libc",
@@ -1687,9 +1703,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-dist"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "208fb1f32e216dda976ea0695026285ea754d41639b43d250317bfe24632f713"
+checksum = "eeac9760a49e3684291bce2c2af751dd0ce92a4df188c1d0939215c810e35f5b"
 dependencies = [
  "memchr",
  "num-complex",
@@ -1705,9 +1721,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-matrix"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00e2e2a9747af23419ef50393ccd2f5d6608885e6661e6eec6ffdd1bb09ed356"
+checksum = "e65d77b2f2e3b4c8372f00a6b0f9ba1dc691f699f3f1687ae67a1d16e188d6c4"
 dependencies = [
  "faer",
  "num-complex",
@@ -1728,9 +1744,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-prob"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "104a42f5abf5a232b55b3c8804a2f5622d93d6b541d563122ef2b2c968ac261b"
+checksum = "6415cb30427a817241bd17b52883b944e2ec42e527b60df4948e0ae43a8bba7f"
 dependencies = [
  "powerio-core",
  "powerio-dist",
@@ -1743,9 +1759,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-synth"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7746faba051140d47b99ac55a0d0d8354855d3bc93d0884b21d4d81992efcc92"
+checksum = "af5029521e4b6779274bec3cf9887b378e361c0444af3aa60df4e8766d4efae5"
 dependencies = [
  "powerio-tx",
  "rand",
@@ -1755,9 +1771,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-tnd"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6da0b7cf9bc7d58d833f6cea2c8963d57337a44f0613eff5d9887a30174535a4"
+checksum = "62cca721109deb3cef47b47edf755ed0a8eea8a9ba6cebdac33fe78a8630bffb"
 dependencies = [
  "num-complex",
  "powerio-core",
@@ -1770,9 +1786,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-tx"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "846f5b85aa5908ba4fa52e5b58252021c374c0709e796573fc84580def64f705"
+checksum = "25ed704ccfa570a887166193da1bcda3f5aebfd6b75634cf3e617d4f8526c56a"
 dependencies = [
  "lexical-core",
  "memchr",
@@ -1790,9 +1806,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-water"
-version = "0.12.7"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "602ddf13d0e3ee217d85eb0ad8e545a1a46e8788d7af29408625c2f83284b973"
+checksum = "3a70453c9ddc83457fb6a0700ddf2f646b52e8e49de08d67bd538383dad18cff"
 dependencies = [
  "powerio-core",
  "schemars",
@@ -2239,6 +2255,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
 name = "signal-hook"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2277,7 +2299,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52d1cfed4120b4d927bf7c0f86d2087a4a7d6027c906d9f9d525a80573b9be51"
 dependencies = [
  "libc",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2348,7 +2370,7 @@ dependencies = [
  "enum-as-inner",
  "libc",
  "thiserror 1.0.69",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -2359,7 +2381,7 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tellegen"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "clarabel",
  "delaunator",
@@ -2406,7 +2428,7 @@ dependencies = [
 
 [[package]]
 name = "tellegen-py"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "powerio",
  "pyo3",
@@ -2558,7 +2580,7 @@ dependencies = [
  "pin-project-lite",
  "socket2",
  "tokio-macros",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2787,6 +2809,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "walkdir"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05d7cdb816457d06cd03c1acc71e66b07779ebd36f79365ba39d11f67e2f4886"
+dependencies = [
+ "cc",
+ "libc",
+ "same-file",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2863,7 +2897,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2873,12 +2907,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
- "windows-link",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]

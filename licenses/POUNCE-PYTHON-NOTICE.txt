@@ -5,66 +5,66 @@ the Eclipse Public License 2.0. Each URL supplies its corresponding source.
 The license accompanies this notice in POUNCE-EPL-2.0.txt. Tellegen's own
 code is available under MIT.
 
-pounce-algorithm 0.21.0
-https://static.crates.io/crates/pounce-algorithm/pounce-algorithm-0.21.0.crate
-SHA-256 15e61eddefe319b9ad6d1754de97a9190839ac0a12f246af13874429c81326cb
+pounce-algorithm 0.24.1
+https://static.crates.io/crates/pounce-algorithm/pounce-algorithm-0.24.1.crate
+SHA-256 d35afacae109c93a480faa6ef3d715f57853a8025be71e4b805f8200c8cb6b7d
 
-pounce-common 0.21.0
-https://static.crates.io/crates/pounce-common/pounce-common-0.21.0.crate
-SHA-256 e4352466a9a7509ea723f75b104fac7c75a230b0e341a6f2b36245913008bf49
+pounce-common 0.24.1
+https://static.crates.io/crates/pounce-common/pounce-common-0.24.1.crate
+SHA-256 4bbbc10233e1d152f768a3dc7e8d4829c7abb649c3622094d3b763562bce9aa9
 
-pounce-convex 0.21.0
-https://static.crates.io/crates/pounce-convex/pounce-convex-0.21.0.crate
-SHA-256 46a5e65218a49a68c9f464b6a2b0240db85e591bca149662502aec0b29ba203b
+pounce-convex 0.24.1
+https://static.crates.io/crates/pounce-convex/pounce-convex-0.24.1.crate
+SHA-256 5557c20aaf9a19a15dee8c4546c742e5ee909ee4681a33e2d22f75f7475a675e
 
-pounce-feral 0.21.0
-https://static.crates.io/crates/pounce-feral/pounce-feral-0.21.0.crate
-SHA-256 96d0497e94bf4f4d8f5893ec5354681e6429e6c127ca3ff0050cc272bfae2a96
+pounce-feral 0.24.1
+https://static.crates.io/crates/pounce-feral/pounce-feral-0.24.1.crate
+SHA-256 f890f61023801713eb2f7d68adb83607a1344527a320adbb300ea9c82e83545e
 
-pounce-l1penalty 0.21.0
-https://static.crates.io/crates/pounce-l1penalty/pounce-l1penalty-0.21.0.crate
-SHA-256 bb839bb37c2611ef85a9e6193c630580c4ec464547539c76337473282cb48d6e
+pounce-l1penalty 0.24.1
+https://static.crates.io/crates/pounce-l1penalty/pounce-l1penalty-0.24.1.crate
+SHA-256 2f9bbfcbbb43373871ac560a6ec35269b38dab849851f255dede63471ac29648
 
-pounce-linalg 0.21.0
-https://static.crates.io/crates/pounce-linalg/pounce-linalg-0.21.0.crate
-SHA-256 d7761e1405c734ce69f2522786254cd518efb4fbdbb591da506a86041967701c
+pounce-linalg 0.24.1
+https://static.crates.io/crates/pounce-linalg/pounce-linalg-0.24.1.crate
+SHA-256 77bf3afb20522d56181a7808b756e2db81ffa4a0378a23ea9f26d2c2ac40613c
 
-pounce-linsol 0.21.0
-https://static.crates.io/crates/pounce-linsol/pounce-linsol-0.21.0.crate
-SHA-256 cc8ed0f5d693d246c2faca92b8b71aaeaefec7487282ea4aed1b08addf1e9cd4
+pounce-linsol 0.24.1
+https://static.crates.io/crates/pounce-linsol/pounce-linsol-0.24.1.crate
+SHA-256 1c99fb3de790f3da87e37531ec5e5f726572646b03e719973f237b2b6f71758a
 
-pounce-nl 0.21.0
-https://static.crates.io/crates/pounce-nl/pounce-nl-0.21.0.crate
-SHA-256 a8840fa09d4a425c7d778843d59d293ad44fcd0ad745fb878143ec5210a11eba
+pounce-nl 0.24.1
+https://static.crates.io/crates/pounce-nl/pounce-nl-0.24.1.crate
+SHA-256 934ecf19b36f1f3674f41e35868ec6aff5f0b0434063bd4f94c7d7e69ac9587a
 
-pounce-nlp 0.21.0
-https://static.crates.io/crates/pounce-nlp/pounce-nlp-0.21.0.crate
-SHA-256 838a81c3e5719040965a7817985423d4b733989e5150c1955fcf8aac71b4c4e1
+pounce-nlp 0.24.1
+https://static.crates.io/crates/pounce-nlp/pounce-nlp-0.24.1.crate
+SHA-256 2bd6dd8fe843dd55c3c990f2c2f60947977d002b4efd0aadc27fd369d8186da1
 
-pounce-observability 0.21.0
-https://static.crates.io/crates/pounce-observability/pounce-observability-0.21.0.crate
-SHA-256 feced364430ddf8f520903c028778834a7e4e783f21dab57f3dea95f868e7471
+pounce-observability 0.24.1
+https://static.crates.io/crates/pounce-observability/pounce-observability-0.24.1.crate
+SHA-256 f919b830f3b52cd505c77e18e66a0b0e845575a076fae862945c38531bb6d089
 
-pounce-presolve 0.21.0
-https://static.crates.io/crates/pounce-presolve/pounce-presolve-0.21.0.crate
-SHA-256 014c9f33d44fab23a9c1754397c157577f22a9a173ac1370e1b644c209d75608
+pounce-presolve 0.24.1
+https://static.crates.io/crates/pounce-presolve/pounce-presolve-0.24.1.crate
+SHA-256 77e73bfef2cfc39c5cb5943217b9c031eca328b16206d008aaf03769ba7bdc4e
 
-pounce-qp 0.21.0
-https://static.crates.io/crates/pounce-qp/pounce-qp-0.21.0.crate
-SHA-256 53ee914cb6664fc40fcd5290a20ccdbe883cb0629cddcf9f8fe891964e1e2e5a
+pounce-qp 0.24.1
+https://static.crates.io/crates/pounce-qp/pounce-qp-0.24.1.crate
+SHA-256 7baa3039f21781462069ed97ef6753bfb4fbdb15cbca9237367349c080b155c4
 
-pounce-restoration 0.21.0
-https://static.crates.io/crates/pounce-restoration/pounce-restoration-0.21.0.crate
-SHA-256 db200e2bce44576f9831af211ec67287acfa2da4debff3486c84ad57cba75b60
+pounce-restoration 0.24.1
+https://static.crates.io/crates/pounce-restoration/pounce-restoration-0.24.1.crate
+SHA-256 f69cad72594854cb9a5088fa9cbdc5c0f18b4dae1fb55ac007524d2986d55568
 
-pounce-rs 0.21.0
-https://static.crates.io/crates/pounce-rs/pounce-rs-0.21.0.crate
-SHA-256 12496c62ce6332c5c17ea5da17de27c71393dd79a80abfe4f82a56efabd2a892
+pounce-rs 0.24.1
+https://static.crates.io/crates/pounce-rs/pounce-rs-0.24.1.crate
+SHA-256 51b52ce3596678503b01622942a5ae724427590f46c7beaf3c5efa27a8332bff
 
-pounce-sens-core 0.21.0
-https://static.crates.io/crates/pounce-sens-core/pounce-sens-core-0.21.0.crate
-SHA-256 9579faf49751a04ba7ec60fc63f93637823350d9a681618d01af7577cecf3543
+pounce-sens-core 0.24.1
+https://static.crates.io/crates/pounce-sens-core/pounce-sens-core-0.24.1.crate
+SHA-256 13398d3776aa29f542c0cc83ac06980ae9f8d8ad70b586b8e2ba76f011d663b2
 
-pounce-solve-report 0.21.0
-https://static.crates.io/crates/pounce-solve-report/pounce-solve-report-0.21.0.crate
-SHA-256 d711e0089c403730c10f7fcfb4fa48cd651cb34e97299e3fe6d65ccd5578300d
+pounce-solve-report 0.24.1
+https://static.crates.io/crates/pounce-solve-report/pounce-solve-report-0.24.1.crate
+SHA-256 5ae01118e306f673361c502260fc26d56a0fc02931815d7a802435013d50fd50

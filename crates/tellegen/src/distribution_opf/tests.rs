@@ -958,6 +958,73 @@ fn inspection_and_both_dispatch_reports_have_the_same_channel_keys() {
 }
 
 #[test]
+fn the_nonlinear_report_lists_the_zone_bases_of_its_coordinates() {
+    use serde_json::json;
+    let solve = |options: serde_json::Value| {
+        report(
+            json!({"calculation":"mc_ac_opf","dispatch":request(),"options":{"options":options}}),
+        )
+    };
+    let global = solve(json!({}));
+    assert_eq!(global["scaling_zones"], json!([]));
+    let zonal = solve(json!({"scaling":{"zonal_ampacity":{}}}));
+    let zones = zonal["scaling_zones"].as_array().unwrap();
+    assert!(!zones.is_empty());
+    assert!(zones[0]["voltage_base_v"].as_f64().unwrap() > 0.0);
+    assert!(zones[0]["power_rule"].is_string());
+    assert_eq!(zones[0]["weakly_based"], json!(false));
+    let (a, b) = (
+        zonal["objective_value"].as_f64().unwrap(),
+        global["objective_value"].as_f64().unwrap(),
+    );
+    assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{a} != {b}");
+    let linear = report(json!({"calculation":"mc_linear_opf","dispatch":request()}));
+    assert_eq!(linear["scaling_zones"], json!([]));
+}
+
+#[test]
+fn a_dispatch_request_can_switch_off_the_inner_refinement() {
+    use serde_json::json;
+    let body = |options: serde_json::Value| json!({"calculation":"mc_ac_opf","dispatch":request(),"options":{"options":options}});
+    let solve = |options: serde_json::Value| {
+        let super::report::Request::McAcOpf {
+            dispatch, options, ..
+        } = serde_json::from_value(body(options)).unwrap()
+        else {
+            panic!("nonlinear request")
+        };
+        DispatchPlan::new(&instance(), &dispatch)
+            .unwrap()
+            .nonlinear(&options, crate::SolveControl::new())
+            .unwrap()
+            .result
+    };
+    // The options the solve ran with, not only the ones that were read.
+    assert!(solve(json!({})).options.inner_refinement);
+    assert!(
+        !solve(json!({"inner_refinement":false}))
+            .options
+            .inner_refinement
+    );
+
+    let on = report(body(json!({})));
+    let off = report(body(json!({"inner_refinement":false})));
+    assert_eq!(off["status"], "nonlinear_solution");
+    let (a, b) = (
+        off["objective_value"].as_f64().unwrap(),
+        on["objective_value"].as_f64().unwrap(),
+    );
+    assert!((a - b).abs() <= 1e-9 * b.abs().max(1.0), "{a} != {b}");
+    let error = run_module_json(
+        &module_json(),
+        &body(json!({"inner_refinment":false})).to_string(),
+        crate::SolveControl::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+}
+
+#[test]
 fn report_distinguishes_a_stopped_iterate_and_rejects_unknown_settings() {
     use serde_json::json;
     let result = report(

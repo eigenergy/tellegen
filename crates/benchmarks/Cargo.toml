@@ -33,7 +33,7 @@ powerio.workspace = true
 # distribution networks and typed AC PF instances.
 powerio-dist.workspace = true
 powerio-prob.workspace = true
-walkdir = "2"
+walkdir = "3"
 rayon = "1"
 csv = "1"
 serde.workspace = true

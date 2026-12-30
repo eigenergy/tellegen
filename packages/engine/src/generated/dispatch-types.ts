@@ -24,7 +24,7 @@ export type EngineError = { "code": ErrorCode; "message": string; };
 
 /** The class of an engine failure. The wire name of each code is its
  * `snake_case` spelling (see [`ErrorCode::as_str`]). */
-export type ErrorCode = ("invalid_input") | ("invalid_request") | ("unknown_element") | ("out_of_range") | ("unsupported") | ("infeasible") | ("unbounded") | ("not_converged") | ("cancelled") | ("internal");
+export type ErrorCode = ("invalid_input") | ("invalid_request") | ("unknown_element") | ("out_of_range") | ("unsupported") | ("infeasible") | ("unbounded") | ("not_converged") | ("cancelled") | ("internal") | ("island_reference");
 
 export type Finding = { "code": string; "group": FindingGroup; "message": string; "source": string | null; };
 
@@ -45,6 +45,9 @@ export type Location = "from" | "to" | "both" | "terminal" | "coil" | "dc_link";
 export type McNetworkScope = { "excluded_bus_count": number; "excluded_equipment_count": number; "excluded_island_count": number; "excluded_load_count": number; };
 
 export type McOpfMarginalStatus = ("failed_kkt_check" | "zero_limit_reduction" | "rank_deficient" | "rank_not_checked" | "weak_active_set" | "unsupported_parameter" | "coincident_bounds") | ("conditional");
+
+/** How a zone got its ampacity power base. */
+export type McOpfPowerBaseRule = ("source_zone") | ("above_low_voltage") | ("no_isolating_transformer") | ("branch_ampacity") | ("transformer_rating") | ("fallback");
 
 export type Method = "power_flow" | "fixed_ivr" | "lin_dist3_flow" | "ivr";
 
@@ -67,7 +70,10 @@ export type Quantity = "active_w" | "reactive_var" | "apparent_va" | "current_a"
 
 export type Reference = "baseline" | "initial_point" | "source_propagated";
 
-export type Report = { "analysis": Analysis; "baseline": (Point) | (null); "baseline_error": (EngineError) | (null); "calculation": Calculation; "check_error": (EngineError) | (null); "checked": (Point) | (null); "marginal_status": (McOpfMarginalStatus) | (null); "max_residual": number; "objective": Objective; "objective_value": number | null; "point": Point; "reference": (Reference) | (null); "scope": (McNetworkScope) | (null); "setpoints": Array<Setpoint>; "start": (NonlinearStart) | (null); "status": Status; "stop_reason": (StopReason) | (null); };
+export type Report = { "analysis": Analysis; "baseline": (Point) | (null); "baseline_error": (EngineError) | (null); "calculation": Calculation; "check_error": (EngineError) | (null); "checked": (Point) | (null); "marginal_status": (McOpfMarginalStatus) | (null); "max_residual": number; "objective": Objective; "objective_value": number | null; "point": Point; "reference": (Reference) | (null); "scaling_zones": Array<ScalingZone>; "scope": (McNetworkScope) | (null); "setpoints": Array<Setpoint>; "start": (NonlinearStart) | (null); "status": Status; "stop_reason": (StopReason) | (null); };
+
+/** One galvanic zone and the bases the solver's coordinates gave it. */
+export type ScalingZone = { "buses": Array<string>; "power_base_va": number; "power_rule": (McOpfPowerBaseRule) | (null); "voltage_base_v": number; "weakly_based": boolean; };
 
 export type Setpoint = { "active_w": number; "baseline_var": number; "baseline_w": number; "bounds_var": [number, number]; "bounds_w": [number, number]; "bus": string; "reactive_var": number; "target": ChannelId; "terminals": Array<string>; };
 

@@ -5,7 +5,9 @@ Open **Edit → Settings** (**Menu → Settings** on a phone) and turn on
 **Townsville** in
 [Examples](https://tellegen.dev/?examples). The browser downloads
 [the Townsville example](https://tellegen.dev/?example=townsville) on demand.
-Its 24,255 nodes form an approximate network traced from public GIS data.
+Its 19,488 nodes form an approximate network traced from public GIS data,
+simplified for optimisation. The tanks, their fill pumps and the energy
+tariff are assumptions.
 
 Choose **Simulate** to check pressures and flows. If the network has pumps
 and a positive duration, use **Optimise** under **Pump schedule** to look for

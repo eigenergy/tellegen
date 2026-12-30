@@ -1,5 +1,13 @@
 # @tellegen/svelte
 
+## 0.12.1
+
+### Patch Changes
+
+- [#713](https://github.com/eigenergy/tellegen/pull/713) [`c031a3c`](https://github.com/eigenergy/tellegen/commit/c031a3ca252f9c92b5fd36549e417d22b215d15c) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Experimental multiconductor OPF: choose the solver's numerical coordinates (one base, per unit by voltage zone, or per unit by zone ampacity). The dispatch report lists the voltage and power base of each zone.
+- Updated dependencies [[`d01eb93`](https://github.com/eigenergy/tellegen/commit/d01eb9365f1f80a42fda81177f741a8f05953be7), [`a83f37e`](https://github.com/eigenergy/tellegen/commit/a83f37e158ee73af497798bafd3e99c5a4276061), [`0898b83`](https://github.com/eigenergy/tellegen/commit/0898b8394d46920c0e20997ca949d99044955944), [`c031a3c`](https://github.com/eigenergy/tellegen/commit/c031a3ca252f9c92b5fd36549e417d22b215d15c), [`d530ad7`](https://github.com/eigenergy/tellegen/commit/d530ad742e36d66789c6ea46d52c3872414ad59e), [`9f1cecc`](https://github.com/eigenergy/tellegen/commit/9f1cecc5074f24884d3f7c327a3a0e6169c5c0ae), [`f543df5`](https://github.com/eigenergy/tellegen/commit/f543df596e601f65b9eb560345d00553d48228f5), [`50cb50e`](https://github.com/eigenergy/tellegen/commit/50cb50e7250a1a7335bffbe52fe5a2109769d379)]:
+  - @tellegen/engine@0.12.2
+
 ## 0.12.0
 
 ### Minor Changes

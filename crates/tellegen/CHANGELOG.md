@@ -4,6 +4,44 @@ Written by release-plz from the commits between tags. Releases through 0.1.1,
 when all three surfaces moved together, are in the
 [root `CHANGELOG.md`](../../CHANGELOG.md).
 
+## [0.10.0](https://github.com/eigenergy/tellegen/compare/v0.9.1...v0.10.0) - 2026-12-30
+
+### Breaking
+
+- Accept multiconductor OPF points independently of the working bases ([#710](https://github.com/eigenergy/tellegen/pull/710))
+- Choose the solver's coordinates for multiconductor AC OPF ([#712](https://github.com/eigenergy/tellegen/pull/712))
+
+### Added
+
+- Choose how many threads the AC OPF linear solver uses ([#723](https://github.com/eigenergy/tellegen/pull/723))
+- Add retained BalancedInput handle for large transmission cases ([#749](https://github.com/eigenergy/tellegen/pull/749))
+- Compute galvanic zones and their voltage and power bases for multiconductor networks ([#711](https://github.com/eigenergy/tellegen/pull/711))
+- Offer the multiconductor OPF solver coordinates in the engine and the settings panel ([#713](https://github.com/eigenergy/tellegen/pull/713))
+- Let multiconductor AC OPF switch off the linear solver's inner refinement ([#714](https://github.com/eigenergy/tellegen/pull/714))
+
+### Changed
+
+- Update PowerIO from 0.12.8 to 0.12.9 ([#755](https://github.com/eigenergy/tellegen/pull/755))
+- Update POUNCE from 0.21.0 to 0.24.0 ([#722](https://github.com/eigenergy/tellegen/pull/722))
+- Check DC contingency screens against fresh power flows ([#731](https://github.com/eigenergy/tellegen/pull/731))
+- Update POUNCE from 0.24.0 to 0.24.1 for AC optimal power flow and transmission switching ([#765](https://github.com/eigenergy/tellegen/pull/765))
+
+### Fixed
+
+- Keep sensitivity helpers out of the mc-opf-only build ([#750](https://github.com/eigenergy/tellegen/pull/750))
+
+## [0.9.1](https://github.com/eigenergy/tellegen/compare/v0.9.0...v0.9.1) - 2026-12-23
+
+### Changed
+
+- Separate finite winding ratings from ideal star-leg rejection ([#733](https://github.com/eigenergy/tellegen/pull/733))
+- Update PowerIO from 0.12.7 to 0.12.8 ([#741](https://github.com/eigenergy/tellegen/pull/741))
+
+### Fixed
+
+- Require a reference bus in every energized island of the AC power flow ([#726](https://github.com/eigenergy/tellegen/pull/726))
+- Keep existing error code discriminants by adding island_reference last ([#745](https://github.com/eigenergy/tellegen/pull/745))
+
 ## [0.9.0](https://github.com/eigenergy/tellegen/compare/v0.8.4...v0.9.0) - 2026-12-21
 
 ### Breaking

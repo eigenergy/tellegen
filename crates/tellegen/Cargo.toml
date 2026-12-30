@@ -1,6 +1,6 @@
 [package]
 name = "tellegen"
-version = "0.9.0"
+version = "0.10.0"
 edition.workspace = true
 # MIT, with the RMS engine (`src/rms`) a translation of BSD-3-Clause code
 # (PowerSimulationsDynamics.jl, PowerSystems.jl; notices in `licenses/`).
@@ -11,10 +11,16 @@ readme = "README.md"
 keywords = ["opf", "power-flow", "differentiable", "sensitivity"]
 categories = ["science", "mathematics"]
 # Third-party test data stays in the repository, not in the published crate,
-# and so do the RMS integration tests built on it (the unit tests that read it
-# skip without it). `licenses/` (the BSD-3-Clause notices of the code the RMS
+# and so do the integration tests built on it: the RMS tests (the unit tests
+# that read the RMS data skip without it) and the DC contingency replay on
+# MATPOWER case9. `licenses/` (the BSD-3-Clause notices of the code the RMS
 # engine translates) is packaged.
-exclude = ["tests/data/rms_examples/", "tests/rms_*.rs"]
+exclude = [
+    "tests/data/rms_examples/",
+    "tests/rms_*.rs",
+    "tests/data/case9.m",
+    "tests/contingency_replay/",
+]
 
 [dependencies]
 powerio.workspace = true

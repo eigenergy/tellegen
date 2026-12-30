@@ -14,7 +14,7 @@ by a newer one still counts.
 
 The gates:
 
-  rust, rust_tests Lint and package, plus workspace, RMS, OPF and schemas.
+  rust, rust_tests Lint and package, plus workspace, RMS, OPF, schemas and ARM.
   js, js_build     Static checks, plus wasm, downstream and browser tests.
   python, wheels   Installed-wheel tests, plus platform builds and sdist.
   image, docker    Deployment and CI script tests, plus build and smoke.
@@ -150,6 +150,7 @@ NOT_BUILT = skip(
 # Name each helper explicitly so a new build input still gets full coverage.
 TESTED_SCRIPTS = (
     SELECTOR,
+    ".github/scripts/raise_crate_minor.py",
     ".github/scripts/release_io.py",
     ".github/scripts/release_plan.py",
     ".github/scripts/release_receipts.py",

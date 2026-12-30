@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(tag = "calculation", rename_all = "snake_case", deny_unknown_fields)]
-enum Request {
+pub(super) enum Request {
     Inspect {},
     McLinearOpf {
         #[serde(default)]
@@ -114,6 +114,33 @@ fn setpoints<'a>(plan: &'a DispatchPlan, rows: &[Injection]) -> Result<Vec<Setpo
         .collect()
 }
 
+/// One galvanic zone and the bases the solver's coordinates gave it.
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+struct ScalingZone<'a> {
+    /// The zone's buses, in bus table order.
+    buses: &'a [String],
+    /// Phase to neutral voltage base, volts.
+    voltage_base_v: f64,
+    power_base_va: f64,
+    /// The rule that set the power base. Missing when the caller chose it.
+    power_rule: Option<crate::McOpfPowerBaseRule>,
+    /// The zone has two or more buses and no rated line or switch, so its
+    /// power base may not fit its currents.
+    weakly_based: bool,
+}
+impl<'a> ScalingZone<'a> {
+    fn new(zone: &'a crate::McOpfScalingZone) -> Self {
+        Self {
+            buses: &zone.buses,
+            voltage_base_v: zone.voltage_base_v,
+            power_base_va: zone.power_base_va,
+            power_rule: zone.power_rule,
+            weakly_based: zone.weakly_based(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Report<'a> {
@@ -136,6 +163,9 @@ struct Report<'a> {
     start: Option<NonlinearStart>,
     /// The aggregate IVR qualification. Missing when no audit ran.
     marginal_status: Option<McOpfMarginalStatus>,
+    /// The voltage and power base the nonlinear solve's coordinates gave each
+    /// galvanic zone. Empty when the coordinates have no zones.
+    scaling_zones: Vec<ScalingZone<'a>>,
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<String> {
@@ -181,6 +211,7 @@ impl LinearStudy {
             reference: Some(reference),
             start: None,
             marginal_status: None,
+            scaling_zones: Vec::new(),
         })
     }
 }
@@ -212,6 +243,12 @@ impl NonlinearStudy {
             reference: None,
             start: Some(self.start),
             marginal_status: self.result.duals.as_ref().map(|d| d.status),
+            scaling_zones: self
+                .result
+                .scaling_zones
+                .iter()
+                .map(ScalingZone::new)
+                .collect(),
         })
     }
 }
