@@ -1,7 +1,7 @@
 //! `solve-mc` and `solve-mc-bmopf` output views and solve profile.
 use serde_json::Value;
 use std::{
-    io::Write,
+    io::{ErrorKind, Write},
     process::{Command, Stdio},
 };
 
@@ -20,12 +20,11 @@ fn run(args: &[&str], input: &str) -> (bool, String, String) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
+    // A command that refuses its options exits before it reads the case, so
+    // the pipe can already be closed. Its status and stderr are the result.
+    if let Err(e) = child.stdin.take().unwrap().write_all(input.as_bytes()) {
+        assert_eq!(e.kind(), ErrorKind::BrokenPipe, "{e}");
+    }
     let output = child.wait_with_output().unwrap();
     (
         output.status.success(),
