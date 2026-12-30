@@ -1,5 +1,11 @@
 # @tellegen/svelte
 
+## 0.12.3
+
+### Patch Changes
+
+- [#770](https://github.com/eigenergy/tellegen/pull/770) [`d754627`](https://github.com/eigenergy/tellegen/commit/d754627a1ff8b712e20b214dc9bbd502f27aa09e) Thanks [@samtalki](https://github.com/samtalki)! - A host can now leave parts of the kit to its own interface. `ControlPanel` and `TellegenShell`'s `networkPanel` take `calculation`, `solveCard` and `displayControls`, each on by default, to omit the calculation selector with its Learn more button, the result card and the display controls. `CalculationSettings` takes `runStatus={false}` to omit a run's progress and failure, renders nothing when it has nothing to show, and sets its bottom margin with `--tellegen-calculation-margin`. `PanelFrame` takes `fitContent` to end a floating panel with its content. `PANEL_LAYOUT_KEY` names the stored panel layout. `TellegenProvider` and `TellegenViewer` take `emptyMapTiles` to show map tiles on the empty map before a case opens, for a host whose first view is the map; `externalMaps={false}` and the visitor's Map tiles choice still turn them off. `LearnNoteView` is exported to show a note in a host's own popover, and the new `@tellegen/svelte/learn-math` entry typesets a host's notes in Node with the kit's KaTeX options (`typesetNote`, `typesetMath`, `LEARN_KATEX_OPTIONS`, `KATEX_VERSION`).
+
 ## 0.12.2
 
 ### Patch Changes

@@ -1,56 +1,18 @@
 {
   "artifacts": {
-    "crates.io": [
-      "tellegen-0.10.1.crate"
-    ],
-    "github": [
-      "v0.10.1",
-      "tellegen_acopf_wasi.wasm",
-      "ACOPF-SHA256SUMS.txt",
-      "POUNCE-SOURCE.json",
-      "POUNCE-NOTICE.txt",
-      "POUNCE-EPL-2.0.txt",
-      "tellegen_water_wasi.wasm",
-      "POUNCE-WATER-EPL-2.0.txt",
-      "POUNCE-WATER-NOTICE.txt",
-      "POUNCE-WATER-SOURCE.json",
-      "WATER-SHA256SUMS.txt"
-    ],
     "npm": [
-      "@tellegen/webmcp@0.5.1",
-      "@tellegen/engine@0.12.3",
-      "@tellegen/svelte@0.12.2"
-    ],
-    "pypi": [
-      "tellegen-0.10.1.tar.gz",
-      "tellegen-0.10.1-cp311-abi3-*linux*x86_64.whl",
-      "tellegen-0.10.1-cp311-abi3-*linux*aarch64.whl",
-      "tellegen-0.10.1-cp311-abi3-macosx_*_x86_64.whl",
-      "tellegen-0.10.1-cp311-abi3-macosx_*_arm64.whl",
-      "tellegen-0.10.1-cp311-abi3-win_amd64.whl"
+      "@tellegen/svelte@0.12.3"
     ]
   },
-  "base": "1396d4664bdd144afc78bec93bb04d20ab8d3904",
-  "baseTree": "665982cd6ded95b676b560465940425c8e7dd58f",
+  "base": "a28e5bb06b0a3b192012a7d974d554b0c5ab2837",
+  "baseTree": "f8c7d9e6b7e8d0de7eedc404d7f404466eeedeb4",
   "compatibility": "Review each affected changelog and the Rust API comparison before merging.",
   "recovery": "Verify source and archive digests first. Retry missing outputs only. Stop on conflicting bytes. See docs/src/release-receipts.md.",
-  "versionTreeBeforeManifest": "f2c21e74c006cb89afd25308aca86d00c05584bd",
+  "versionTreeBeforeManifest": "e30890d36cd23d58ccb14fd9467798ccd83cf33a",
   "versions": {
-    "@tellegen/engine": {
+    "@tellegen/svelte": {
       "from": "0.12.2",
       "to": "0.12.3"
-    },
-    "@tellegen/svelte": {
-      "from": "0.12.1",
-      "to": "0.12.2"
-    },
-    "@tellegen/webmcp": {
-      "from": "0.5.0",
-      "to": "0.5.1"
-    },
-    "tellegen": {
-      "from": "0.10.0",
-      "to": "0.10.1"
     }
   }
 }
