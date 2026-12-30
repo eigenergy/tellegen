@@ -983,6 +983,48 @@ fn the_nonlinear_report_lists_the_zone_bases_of_its_coordinates() {
 }
 
 #[test]
+fn a_dispatch_request_can_switch_off_the_inner_refinement() {
+    use serde_json::json;
+    let body = |options: serde_json::Value| json!({"calculation":"mc_ac_opf","dispatch":request(),"options":{"options":options}});
+    let solve = |options: serde_json::Value| {
+        let super::report::Request::McAcOpf {
+            dispatch, options, ..
+        } = serde_json::from_value(body(options)).unwrap()
+        else {
+            panic!("nonlinear request")
+        };
+        DispatchPlan::new(&instance(), &dispatch)
+            .unwrap()
+            .nonlinear(&options, crate::SolveControl::new())
+            .unwrap()
+            .result
+    };
+    // The options the solve ran with, not only the ones that were read.
+    assert!(solve(json!({})).options.inner_refinement);
+    assert!(
+        !solve(json!({"inner_refinement":false}))
+            .options
+            .inner_refinement
+    );
+
+    let on = report(body(json!({})));
+    let off = report(body(json!({"inner_refinement":false})));
+    assert_eq!(off["status"], "nonlinear_solution");
+    let (a, b) = (
+        off["objective_value"].as_f64().unwrap(),
+        on["objective_value"].as_f64().unwrap(),
+    );
+    assert!((a - b).abs() <= 1e-9 * b.abs().max(1.0), "{a} != {b}");
+    let error = run_module_json(
+        &module_json(),
+        &body(json!({"inner_refinment":false})).to_string(),
+        crate::SolveControl::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+}
+
+#[test]
 fn report_distinguishes_a_stopped_iterate_and_rejects_unknown_settings() {
     use serde_json::json;
     let result = report(

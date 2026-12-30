@@ -889,10 +889,16 @@ speedup.
 every back-solve itself. The nonlinear solver refines each step against the
 full system either way, so the inner pass is usually redundant. With it off,
 50 feeder cases of 3,000 to 28,000 buses reached the same objective to twelve
-digits in the same number of iterations, give or take four, in a third less
-solve time. It stays on by default because the solver's own test set has a
-problem that needs half as many iterations again without it. Compare the
-objective and the iteration count once on your own network before relying on it.
+digits in the same number of iterations, give or take four.
+
+The time it saves depends on the case and the solver version. Those 50 cases
+took a third less solve time with POUNCE 0.21. POUNCE 0.24 is faster to begin
+with, and leaves less to save: of two large feeders timed again, one took 17 %
+less time and the other showed no clear difference.
+
+It stays on by default because the solver's own test set has a problem that
+needs half as many iterations again without it. Compare the objective, the
+iteration count and the time on your own network before relying on it.
 
 ### Results
 

@@ -103,9 +103,9 @@ pub struct McOpfOptions {
     /// check and every result stay at the working bases above.
     pub scaling: McOpfScaling,
     /// Let the linear solver refine every back-solve itself. The nonlinear
-    /// solver refines each step against the full system either way. Off is
-    /// faster on large networks and leaves the acceptance check unchanged; it
-    /// is not the default because a hard case can need more iterations.
+    /// solver refines each step against the full system either way. Off can
+    /// save time on large networks and leaves the acceptance check unchanged;
+    /// it is not the default because a hard case can need more iterations.
     pub inner_refinement: bool,
 }
 impl Default for McOpfOptions {
