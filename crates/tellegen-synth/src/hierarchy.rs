@@ -1385,6 +1385,29 @@ mod tests {
         assert_eq!(topo.corridors, topo2.corridors);
     }
 
+    #[test]
+    fn fixed_confidence_leaves_the_random_stream_as_it_was() {
+        // Bus confidence was once a draw from the site stream; it is fixed
+        // now and the draw stays. Here some slots fall outside the region and
+        // are resampled from that stream, so a lost draw would move buses.
+        // The sums were recorded before the change.
+        let (buses, topo) = run(600);
+        let lon: f64 = buses.iter().map(|b| b.lon).sum();
+        let lat: f64 = buses.iter().map(|b| b.lat).sum();
+        let km: f64 = topo.corridors.iter().map(|c| c.length_km).sum();
+        let close = |got: f64, want: f64| (got - want).abs() <= 1e-9 * want;
+        assert_eq!((buses.len(), topo.corridors.len()), (908, 989));
+        assert!(close(lon, 40879.31428496874), "{lon}");
+        assert!(close(lat, 30820.967930937055), "{lat}");
+        assert!(close(km, 17622.602238488547), "{km}");
+        let fixed = [
+            crate::site::ANCHORED_CONFIDENCE,
+            crate::site::INFILL_CONFIDENCE,
+            0.5,
+        ];
+        assert!(buses.iter().all(|b| fixed.contains(&b.confidence)));
+    }
+
     /// California is concave, and each level's triangulation spans its convex
     /// hull, so pockets on either side of Nevada (the northeast corner, the
     /// Owens Valley, Death Valley) are Delaunay neighbours. Their shortest
