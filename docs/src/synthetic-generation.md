@@ -552,17 +552,17 @@ PowerIO's `gridfm` format is the Parquet dataset layout.
 - Requests are capped at 12,000 buses (`limits.max_bus_count`), and a
   transmission-only automatic count stops at 3,000, which the largest
   countries reach. OpenStreetMap mode keeps to the request cap by leaving
-  out its lowest voltage levels. With engine 0.12.4 on an Apple M5 Pro, China
-  and the United States at 3,000 buses generate in 0.5–0.7 s natively (median
-  of three seeds) and in 0.7 and 1.0 s in wasm on the 1:110m outline
+  out its lowest voltage levels. On an Apple M5 Pro, China and the United
+  States at 3,000 buses generate in 0.5–0.7 s natively (median of three
+  seeds) and in 0.7 and 1.0 s in wasm on the 1:110m outline
   (`validation/evidence/synth`).
 - `validation/evidence/synth` records three seeds on two outlines (Natural
-  Earth 1:50m and 1:110m) with engine 0.12.4: every run passes DC, and AC
-  passes inside the band in 54 of 54 and 50 of 51 runs. The United States no
-  longer passes all six runs: on the 1:110m outline at seed 2026 its AC power
-  flow converges with six buses above 1.1 pu, up to 1.76 pu. See
-  `validation/evidence/synth/warm-start-262` for the warm-start timings and
-  numerical comparisons.
+  Earth 1:50m and 1:110m): every run passes DC, and AC passes inside the
+  band in 54 of 54 and 51 of 51 runs. The United States on the 1:110m
+  outline at seed 2026 passes only because capacitor banks are removed at
+  validation (below): its AC power flow first converges with six buses above
+  1.1 pu, up to 1.76 pu. See `validation/evidence/synth/warm-start-262` for
+  the warm-start timings and numerical comparisons.
 - Clustering in generated grids runs higher than in the ACTIVSg200 and
   GOC500 references, because the Gabriel mesh is rich in triangles. Their
   highest nodal degree is also lower, since the mesh caps it at 8.
@@ -576,6 +576,14 @@ PowerIO's `gridfm` format is the Parquet dataset layout.
   coupled systems can still fail or reach another solution outside the
   voltage band. The planning dispatch can also differ from the final DC
   OPF dispatch. Convergence and voltage-band acceptance remain separate checks.
+- The reactive plan sizes fixed banks at the planning dispatch. When the AC
+  power flow at the DC OPF dispatch converges with a bus above the emergency
+  band, the generator removes the capacitor banks at every bus above the
+  planning band and solves again, at most four times, and says so in the
+  warning `capacitors_removed_at_validation`. A grid that converges inside
+  the emergency band is left with its planned banks. This is a repair at
+  validation: a pocket of oversized banks can still form in the plan, and
+  it is undone only when the AC check runs high.
 
 
 ## Synchronous areas and DC links
