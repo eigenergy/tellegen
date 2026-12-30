@@ -85,6 +85,7 @@ use std::{
 /// Numerical choices, separate from the declared PowerIO problem.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct McOpfOptions {
     pub voltage_base_v: f64,
     pub power_base_va: f64,
@@ -521,11 +522,11 @@ fn optimize_model(
     profile: &mut Option<McOpfProfile>,
     stage: &mut Instant,
 ) -> Result<Optimization, McOpfError> {
-    let resolved = scaling::resolve(model, network, &options.scaling)
-        .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     let mut pounce_options = run.pounce_options(options);
     let control = run.control;
     cancelled(control.stop_flag().as_deref(), McOpfStage::Compilation)?;
+    let resolved = scaling::resolve(model, network, &options.scaling)
+        .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     if let Some(time) = control.remaining() {
         if time.is_zero() {
             return Err(stopped_error(StopReason::TimeLimit, 0, None));

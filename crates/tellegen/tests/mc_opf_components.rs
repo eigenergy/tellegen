@@ -66,19 +66,18 @@ fn check_bundle(name: &str, bundle: &str) {
     let PioValue::MulticonductorNetwork(net) = module.into_value() else {
         panic!("expected network")
     };
-    let result = solve_mc_ac_opf_instance(
-        Arc::new(McAcOpfInstance::from_network(net).unwrap()),
-        &McOpfOptions {
-            objective_scale: if bundle == "controls" && name != "tap_wye_delta" {
+    let result =
+        solve_mc_ac_opf_instance(Arc::new(McAcOpfInstance::from_network(net).unwrap()), &{
+            let mut options = McOpfOptions::default();
+            options.objective_scale = if bundle == "controls" && name != "tap_wye_delta" {
                 1000.0
             } else {
                 1.0
-            },
-            power_base_va: 1000.0,
-            ..McOpfOptions::default()
-        },
-    )
-    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            };
+            options.power_base_va = 1000.0;
+            options
+        })
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
     let expected = &reference["cases"][name];
     let near = |a: f64, b: f64, tol: f64| {
         assert!((a - b).abs() <= tol, "{name}: {a} != {b}, tolerance {tol}")
@@ -388,9 +387,10 @@ fn component_physics_survives_base_changes_and_terminal_storage_permutations() {
         let mut net = parsed_case(include_str!("data/mc_opf/components.json"), name);
         let initial = solve_mc_ac_opf_instance(
             Arc::new(McAcOpfInstance::from_network(net.clone()).unwrap()),
-            &McOpfOptions {
-                objective_scale: 1000.0,
-                ..McOpfOptions::default()
+            &{
+                let mut options = McOpfOptions::default();
+                options.objective_scale = 1000.0;
+                options
             },
         )
         .unwrap();
@@ -399,16 +399,15 @@ fn component_physics_survives_base_changes_and_terminal_storage_permutations() {
         for bus in net.buses_mut() {
             bus.terminals.reverse();
         }
-        let changed = solve_mc_ac_opf_instance(
-            Arc::new(McAcOpfInstance::from_network(net).unwrap()),
-            &McOpfOptions {
-                voltage_base_v: 115.0,
-                power_base_va: 2000.0,
-                objective_scale: 1000.0,
-                ..McOpfOptions::default()
-            },
-        )
-        .unwrap();
+        let changed =
+            solve_mc_ac_opf_instance(Arc::new(McAcOpfInstance::from_network(net).unwrap()), &{
+                let mut options = McOpfOptions::default();
+                options.voltage_base_v = 115.0;
+                options.power_base_va = 2000.0;
+                options.objective_scale = 1000.0;
+                options
+            })
+            .unwrap();
         assert!(
             (initial.solution.objective() - changed.solution.objective()).abs() < 1e-7,
             "{name}"

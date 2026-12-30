@@ -161,11 +161,12 @@ fn complete_results_roundtrip_with_coil_terminal_and_rating_port_axes() {
     ] {
         let mut net = case(bundle, name);
         net.buses_mut().reverse();
-        let options = McOpfOptions {
-            objective_scale: if bundle == "controls" { 1000.0 } else { 1.0 },
-            collect_profile: true,
-            collect_duals: true,
-            ..Default::default()
+        let options = {
+            let mut options = McOpfOptions::default();
+            options.objective_scale = if bundle == "controls" { 1000.0 } else { 1.0 };
+            options.collect_profile = true;
+            options.collect_duals = true;
+            options
         };
         let result = solve_mc_ac_opf_instance(instance(net), &options).unwrap();
         assert!(result.duals.is_some(), "{name}: missing dual report");
@@ -476,26 +477,22 @@ fn failure_categories_are_structured_and_never_contain_a_solution() {
     )
     .unwrap_err();
     assert_eq!(cancelled.kind, McOpfErrorKind::Cancelled);
-    let bad_options = solve_mc_ac_opf_instance(
-        instance(net.clone()),
-        &McOpfOptions {
-            voltage_base_v: f64::NAN,
-            ..Default::default()
-        },
-    )
+    let bad_options = solve_mc_ac_opf_instance(instance(net.clone()), &{
+        let mut options = McOpfOptions::default();
+        options.voltage_base_v = f64::NAN;
+        options
+    })
     .unwrap_err();
     assert_eq!(bad_options.kind, McOpfErrorKind::InvalidInput);
     assert_eq!(
         bad_options.diagnostics[0].target.as_deref(),
         Some("/options/voltage_base_v")
     );
-    let stopped = solve_mc_ac_opf_instance(
-        instance(net.clone()),
-        &McOpfOptions {
-            max_iterations: 1,
-            ..Default::default()
-        },
-    )
+    let stopped = solve_mc_ac_opf_instance(instance(net.clone()), &{
+        let mut options = McOpfOptions::default();
+        options.max_iterations = 1;
+        options
+    })
     .unwrap_err();
     assert_eq!(stopped.kind, McOpfErrorKind::NumericalFailure);
     assert!(stopped.solver_status.is_some());
@@ -568,13 +565,11 @@ fn a_later_solver_failure_keeps_lossless_input_findings() {
         ))
         .unwrap();
     let input = tellegen::ir::serialize_module(&module).unwrap();
-    let error = solve_mc_ac_opf_module_json(
-        &input,
-        &McOpfOptions {
-            max_iterations: 1,
-            ..Default::default()
-        },
-    )
+    let error = solve_mc_ac_opf_module_json(&input, &{
+        let mut options = McOpfOptions::default();
+        options.max_iterations = 1;
+        options
+    })
     .unwrap_err();
     assert_eq!(error.kind, McOpfErrorKind::NumericalFailure);
     assert_eq!(error.diagnostics[0].code, "READ.TEST.NORMALIZED");
