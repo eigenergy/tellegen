@@ -40,7 +40,7 @@ export type Progress = ({ "Phase": string; }) | ({ "Iteration": { "barrier": num
  * are decisions (for the pumps running at that instant; a closed pump
  * stays closed and reports speed zero), every other pump runs at the
  * snapshot's speed, and every junction keeps at least `min_pressure`. */
-export type PumpEnergyProblem = { "efficiency"?: EfficiencyModel; "min_pressure"?: number; "pressure_overrides"?: Array<[string, number]>; "speeds"?: Array<PumpSpeedRange>; };
+export type PumpEnergyProblem = { "efficiency"?: EfficiencyModel; "floor_at_demand_only"?: boolean; "min_pressure"?: number; "pressure_overrides"?: Array<[string, number]>; "speeds"?: Array<PumpSpeedRange>; };
 
 /** A minimum-power operating point. */
 export type PumpEnergySolution = { "fit_errors": Array<[string, number]>; "pump_power": Array<[string, number]>; "refits": number; "speeds": Array<[string, number]>; "state": WaterNlpSolution; "total_power": number; };

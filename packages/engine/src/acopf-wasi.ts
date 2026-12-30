@@ -20,8 +20,11 @@ export function createAcOpfWasi(
     return new DataView(memory.buffer);
   };
 
+  // An address above 2 GiB arrives as a negative i32: `>>> 0` reads it as
+  // unsigned.
   const wasi_snapshot_preview1 = {
-    fd_write(fd: number, iovs: number, iovsLen: number, nwritten: number) {
+    fd_write(fd: number, iovsPtr: number, iovsLen: number, nwritten: number) {
+      const iovs = iovsPtr >>> 0;
       const data = view();
       let written = 0;
       let output = "";
@@ -36,25 +39,25 @@ export function createAcOpfWasi(
       // The reactor sends one UTF-8 event per write. A short write
       // requests a stop. Events never go to stdout or stderr.
       if (fd === 0x7fff_fffe && listener?.(output) === false) written = 0;
-      data.setUint32(nwritten, written, true);
+      data.setUint32(nwritten >>> 0, written, true);
       if (output && (fd === 1 || fd === 2)) onOutput(output);
       return ERRNO_SUCCESS;
     },
     clock_time_get(_id: number, _precision: bigint, out: number) {
       view().setBigUint64(
-        out,
+        out >>> 0,
         BigInt(Math.round(performance.now() * 1e6)),
         true,
       );
       return ERRNO_SUCCESS;
     },
     clock_res_get(_id: number, out: number) {
-      view().setBigUint64(out, 1_000n, true);
+      view().setBigUint64(out >>> 0, 1_000n, true);
       return ERRNO_SUCCESS;
     },
     random_get(buf: number, len: number) {
       if (!memory) return ERRNO_BADF;
-      const bytes = new Uint8Array(memory.buffer, buf, len);
+      const bytes = new Uint8Array(memory.buffer, buf >>> 0, len);
       // Web Crypto limits one call to 65,536 bytes.
       for (let offset = 0; offset < len; offset += 65_536) {
         crypto.getRandomValues(
@@ -65,15 +68,15 @@ export function createAcOpfWasi(
     },
     environ_sizes_get(count: number, size: number) {
       const data = view();
-      data.setUint32(count, 0, true);
-      data.setUint32(size, 0, true);
+      data.setUint32(count >>> 0, 0, true);
+      data.setUint32(size >>> 0, 0, true);
       return ERRNO_SUCCESS;
     },
     environ_get: () => ERRNO_SUCCESS,
     args_sizes_get(count: number, size: number) {
       const data = view();
-      data.setUint32(count, 0, true);
-      data.setUint32(size, 0, true);
+      data.setUint32(count >>> 0, 0, true);
+      data.setUint32(size >>> 0, 0, true);
       return ERRNO_SUCCESS;
     },
     args_get: () => ERRNO_SUCCESS,

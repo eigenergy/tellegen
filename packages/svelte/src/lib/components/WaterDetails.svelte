@@ -559,6 +559,10 @@
 						Pressure floor (m)
 						<input type="number" step="1" bind:value={f.minPressure} />
 					</label>
+					<p class="footnote">
+						The floor applies where a junction draws water in a period. Pump suctions and other
+						junctions without demand can fall below it.
+					</p>
 					<label class="row">
 						<input type="checkbox" bind:checked={f.tanksRecover} /> Tanks end at or above their starting
 						levels

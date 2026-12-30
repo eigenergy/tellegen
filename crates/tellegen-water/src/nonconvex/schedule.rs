@@ -21,6 +21,9 @@
 //! a pump runs,
 //! and the objective is the energy cost `Σ_k Σ_pumps price · Δt_k · P` plus,
 //! when given, the cost of the water drawn from each reservoir.
+//!
+//! A large network's program starts from a simulated schedule and keeps its
+//! pumps and valves in the states they have there (see [`simulated`]).
 
 use powerio_water::hydraulics::{
     HydraulicLink, HydraulicNode, HydraulicPumpEnergy, HydraulicSnapshot, HydraulicTank,
@@ -29,15 +32,19 @@ use powerio_water::hydraulics::{
 use powerio_water::WaterNetwork;
 use serde::{Deserialize, Serialize};
 
-use super::power::{fit_errors, homologous_flows, pump_powers, settled, MAX_REFITS};
+use super::power::{
+    fit_errors, homologous_flows, pump_powers, settled, Centres, MAX_REFITS, REFIT_SPAN,
+};
 use crate::simulation::schedule_snapshots;
 
+use super::simulated::{self, Simulated};
 use super::{
     at_speeds, build_period, reported_speed, solve, Bases, Columns, LinkVars, NlpFormulation,
     Period, PumpEnergyProblem, Row, Solved, Term, WaterNlp, WaterNlpOptions, WATER_DENSITY,
 };
 use crate::content::{check_solvable, WaterFlowError};
 use crate::control::{controlled, Monitor, SolveControl, WaterOutcome};
+use crate::gga::GgaSolution;
 use crate::progress::{emit, Flow, Progress, ProgressSink};
 use crate::residuals::{check_solution, HydraulicResiduals};
 use powerio_water::hydraulics::{NodeKind, GRAVITY};
@@ -373,7 +380,19 @@ pub fn optimize_pump_schedule_controlled(
     })
 }
 
-#[allow(clippy::too_many_lines)] // build, solve, and report, in order
+/// How a schedule's program treats its pumps and valves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Method {
+    /// Every on/off state is a complementarity pair the solver settles.
+    Complementarity,
+    /// Each state is held as a simulated horizon has it (see
+    /// [`simulated`]).
+    SimulatedStates,
+}
+
+/// Solve by complementarity, or where the program is large, by the simulated
+/// states first: the pairs of a city's network do not converge. NCD always
+/// takes complementarity.
 pub(crate) fn pump_schedule(
     net: &WaterNetwork,
     formulation: NlpFormulation,
@@ -381,8 +400,34 @@ pub(crate) fn pump_schedule(
     options: WaterNlpOptions,
     progress: Option<&Monitor>,
 ) -> Result<PumpScheduleSolution, WaterFlowError> {
-    let energy = &problem.energy;
     let horizon = problem.horizon(net)?;
+    let solve = |method| schedule_by(&horizon, formulation, problem, options, method, progress);
+    if formulation == NlpFormulation::Nc && simulated::is_large(&horizon.snapshots[0]) {
+        match solve(Method::SimulatedStates) {
+            Err(WaterFlowError::Stopped) => return Err(WaterFlowError::Stopped),
+            Err(e) => {
+                let message =
+                    format!("no schedule from the simulated states ({e}). Trying complementarity");
+                if emit(progress, &Progress::Phase(message)) == Flow::Stop {
+                    return Err(WaterFlowError::Stopped);
+                }
+            }
+            solved => return solved,
+        }
+    }
+    solve(Method::Complementarity)
+}
+
+#[allow(clippy::too_many_lines)] // build, solve, and report, in order
+fn schedule_by(
+    horizon: &ScheduleHorizon,
+    formulation: NlpFormulation,
+    problem: &PumpScheduleProblem,
+    options: WaterNlpOptions,
+    method: Method,
+    progress: Option<&Monitor>,
+) -> Result<PumpScheduleSolution, WaterFlowError> {
+    let energy = &problem.energy;
     let snapshots = &horizon.snapshots;
     let n_periods = snapshots.len();
     let tanks = &snapshots[0].tanks;
@@ -412,145 +457,219 @@ pub(crate) fn pump_schedule(
         .fold(0.0, f64::max);
     let max_price = if max_price > 0.0 { max_price } else { 1.0 };
     let unit_cost = max_price * base_dt * WATER_DENSITY * GRAVITY * q_base * h_base / 3.6e6;
-    // Build and solve the whole program; `centres[k]` are period k's pump
-    // power refit centres.
-    let build_solve = |centres: &[Vec<Option<f64>>]| -> Result<Built, WaterFlowError> {
-        let mut cols = Columns::default();
-        let mut rows: Vec<Row> = Vec::new();
-        let mut pairs = Vec::new();
-
-        // Tank heads at the start of periods 1..=K; period 0 starts at the
-        // snapshot's fixed initial head.
-        let tank_vars: Vec<Vec<usize>> = tanks
-            .iter()
-            .map(|t| {
-                // Net storage alone cannot detect flow through an empty or
-                // full tank. Keep through-flow away from EPANET's closing
-                // threshold. The relaxation keeps the wider physical range.
-                let through = snapshots[0]
-                    .links
-                    .iter()
-                    .filter(|l| l.from == t.node || l.to == t.node)
-                    .nth(1)
-                    .is_some();
-                (1..=n_periods)
-                    .map(|k| {
-                        let clearance = if k < n_periods && through {
-                            0.001_f64.min((t.max_head - t.min_head) / 4.0)
-                        } else {
-                            0.0
-                        };
-                        let lo = if k == n_periods && problem.tanks_recover {
-                            t.min_head.max(t.initial_head)
-                        } else {
-                            t.min_head + clearance
-                        };
-                        let hi = t.max_head - clearance;
-                        let scale = level_scale(t.area.unwrap_or(f64::NAN), k);
-                        cols.add(lo / scale, hi / scale, t.initial_head.clamp(lo, hi) / scale)
-                    })
-                    .collect()
-            })
-            .collect();
-
-        let mut periods = Vec::with_capacity(n_periods);
-        let mut objective = Vec::new();
-        for (k, snap) in snapshots.iter().enumerate() {
-            let mut tank_heads = vec![None; snap.nodes.len()];
-            if k > 0 {
-                for (t, vars) in tanks.iter().zip(&tank_vars) {
-                    tank_heads[t.node] = Some(vars[k - 1]);
-                }
+    // Simulated before the first build, once for every refit.
+    let start = match method {
+        Method::Complementarity => None,
+        Method::SimulatedStates => {
+            let message = "simulating the horizon for a start".to_owned();
+            if emit(progress, &Progress::Phase(message)) == Flow::Stop {
+                return Err(WaterFlowError::Stopped);
             }
-            let period = build_period(
-                snap,
-                formulation,
-                Some(energy),
-                &tank_heads,
-                centres.get(k).map_or(&[][..], Vec::as_slice),
-                bases,
-                &mut cols,
-                &mut rows,
-                &mut pairs,
-            )?;
-            let dt = horizon.seconds(k) as f64;
-            for (li, terms) in &period.power {
-                let weight = horizon.price(k, *li) / max_price * (dt / base_dt);
-                objective.extend(terms.iter().map(|t| Term {
-                    coef: t.coef * weight,
-                    ..*t
-                }));
-            }
-            // Water drawn: the reservoir's net outflow over the step.
-            for (l, vars) in snap.links.iter().zip(&period.link_vars) {
-                for (node, sign) in [(l.from, 1.0), (l.to, -1.0)] {
-                    let mu = water_cost_at[node];
-                    if mu == 0.0 {
-                        continue;
-                    }
-                    let coef = sign * mu * dt * q_base / unit_cost;
-                    match *vars {
-                        LinkVars::Closed => {}
-                        LinkVars::Signed(q) => objective.push(Term::linear(q, coef)),
-                        LinkVars::Split { plus, minus } => {
-                            objective.push(Term::linear(plus, coef));
-                            objective.push(Term::linear(minus, -coef));
-                        }
-                    }
-                }
-            }
-            periods.push(period);
+            let seconds: Vec<f64> = (0..n_periods).map(|k| horizon.seconds(k) as f64).collect();
+            Some(simulated::simulate(snapshots, energy, &seconds)?)
         }
-
-        // Tank balances: ĥ_{k+1} − ĥ_k − (Δt_k Q / (A H)) · infloŵ_k = 0.
-        for (j, t) in tanks.iter().enumerate() {
-            let area = t.area.unwrap_or(f64::NAN);
-            for (k, period) in periods.iter().enumerate() {
-                let c = horizon.seconds(k) as f64 * q_base / (area * h_base);
-                let mut terms = vec![Term::linear(
-                    tank_vars[j][k],
-                    level_scale(area, k + 1) / h_base,
-                )];
-                let mut rhs = 0.0;
-                if k == 0 {
-                    rhs = t.initial_head / h_base;
-                } else {
-                    terms.push(Term::linear(tank_vars[j][k - 1], -1.0));
-                }
-                for (l, vars) in snapshots[k].links.iter().zip(&period.link_vars) {
-                    let sign = if l.to == t.node {
-                        1.0
-                    } else if l.from == t.node {
-                        -1.0
-                    } else {
-                        continue;
-                    };
-                    match *vars {
-                        LinkVars::Closed => {}
-                        LinkVars::Signed(q) => terms.push(Term::linear(q, -c * sign)),
-                        LinkVars::Split { plus, minus } => {
-                            terms.push(Term::linear(plus, -c * sign));
-                            terms.push(Term::linear(minus, c * sign));
-                        }
-                    }
-                }
-                rows.push(Row {
-                    terms,
-                    lo: rhs,
-                    hi: rhs,
-                });
-            }
-        }
-
-        let solved = solve(
-            WaterNlp::new(cols.x_l, cols.x_u, cols.x0, rows, objective),
-            pairs,
-            formulation,
-            options,
-            progress,
-        )?;
-        Ok((solved, periods, tank_vars))
     };
+    // Build and solve the whole program; `centres[k]` are period k's pump
+    // power refit centres, and `last` the solution they come from.
+    let build_solve =
+        |centres: &[Vec<Option<f64>>], last: Option<&[f64]>| -> Result<Built, WaterFlowError> {
+            let mut cols = Columns::default();
+            let mut rows: Vec<Row> = Vec::new();
+            let mut pairs = Vec::new();
+
+            // Tank heads at the start of periods 1..=K; period 0 starts at the
+            // snapshot's fixed initial head.
+            let tank_vars: Vec<Vec<usize>> = tanks
+                .iter()
+                .map(|t| {
+                    // Net storage alone cannot detect flow through an empty or
+                    // full tank. Keep through-flow away from EPANET's closing
+                    // threshold. The relaxation keeps the wider physical range.
+                    let through = snapshots[0]
+                        .links
+                        .iter()
+                        .filter(|l| l.from == t.node || l.to == t.node)
+                        .nth(1)
+                        .is_some();
+                    (1..=n_periods)
+                        .map(|k| {
+                            let clearance = if k < n_periods && through {
+                                0.001_f64.min((t.max_head - t.min_head) / 4.0)
+                            } else {
+                                0.0
+                            };
+                            let lo = if k == n_periods && problem.tanks_recover {
+                                t.min_head.max(t.initial_head)
+                            } else {
+                                t.min_head + clearance
+                            };
+                            let hi = t.max_head - clearance;
+                            let scale = level_scale(t.area.unwrap_or(f64::NAN), k);
+                            cols.add(lo / scale, hi / scale, t.initial_head.clamp(lo, hi) / scale)
+                        })
+                        .collect()
+                })
+                .collect();
+
+            let mut periods = Vec::with_capacity(n_periods);
+            let mut objective = Vec::new();
+            for (k, snap) in snapshots.iter().enumerate() {
+                let mut tank_heads = vec![None; snap.nodes.len()];
+                if k > 0 {
+                    for (t, vars) in tanks.iter().zip(&tank_vars) {
+                        tank_heads[t.node] = Some(vars[k - 1]);
+                    }
+                }
+                let period = build_period(
+                    snap,
+                    formulation,
+                    Some(energy),
+                    &tank_heads,
+                    Centres {
+                        flows: centres.get(k).map_or(&[][..], Vec::as_slice),
+                        span: if start.is_some() {
+                            simulated::REFIT_SPAN
+                        } else {
+                            REFIT_SPAN
+                        },
+                    },
+                    bases,
+                    &mut cols,
+                    &mut rows,
+                    &mut pairs,
+                )?;
+                let dt = horizon.seconds(k) as f64;
+                for (li, terms) in &period.power {
+                    let weight = horizon.price(k, *li) / max_price * (dt / base_dt);
+                    objective.extend(terms.iter().map(|t| Term {
+                        coef: t.coef * weight,
+                        ..*t
+                    }));
+                }
+                // Water drawn: the reservoir's net outflow over the step.
+                for (l, vars) in snap.links.iter().zip(&period.link_vars) {
+                    for (node, sign) in [(l.from, 1.0), (l.to, -1.0)] {
+                        let mu = water_cost_at[node];
+                        if mu == 0.0 {
+                            continue;
+                        }
+                        let coef = sign * mu * dt * q_base / unit_cost;
+                        match *vars {
+                            LinkVars::Closed => {}
+                            LinkVars::Signed(q) => objective.push(Term::linear(q, coef)),
+                            LinkVars::Split { plus, minus } => {
+                                objective.push(Term::linear(plus, coef));
+                                objective.push(Term::linear(minus, -coef));
+                            }
+                        }
+                    }
+                }
+                periods.push(period);
+            }
+
+            // Tank balances: ĥ_{k+1} − ĥ_k − (Δt_k Q / (A H)) · infloŵ_k = 0.
+            for (j, t) in tanks.iter().enumerate() {
+                let area = t.area.unwrap_or(f64::NAN);
+                for (k, period) in periods.iter().enumerate() {
+                    let c = horizon.seconds(k) as f64 * q_base / (area * h_base);
+                    let mut terms = vec![Term::linear(
+                        tank_vars[j][k],
+                        level_scale(area, k + 1) / h_base,
+                    )];
+                    let mut rhs = 0.0;
+                    if k == 0 {
+                        rhs = t.initial_head / h_base;
+                    } else {
+                        terms.push(Term::linear(tank_vars[j][k - 1], -1.0));
+                    }
+                    for (l, vars) in snapshots[k].links.iter().zip(&period.link_vars) {
+                        let sign = if l.to == t.node {
+                            1.0
+                        } else if l.from == t.node {
+                            -1.0
+                        } else {
+                            continue;
+                        };
+                        match *vars {
+                            LinkVars::Closed => {}
+                            LinkVars::Signed(q) => terms.push(Term::linear(q, -c * sign)),
+                            LinkVars::Split { plus, minus } => {
+                                terms.push(Term::linear(plus, -c * sign));
+                                terms.push(Term::linear(minus, c * sign));
+                            }
+                        }
+                    }
+                    rows.push(Row {
+                        terms,
+                        lo: rhs,
+                        hi: rhs,
+                    });
+                }
+            }
+
+            let Some(Simulated {
+                states,
+                speeds,
+                ends,
+            }) = &start
+            else {
+                let nlp = WaterNlp::new(cols.x_l, cols.x_u, cols.x0, rows, objective);
+                let solved = solve(nlp, pairs, formulation, options, None, progress)?;
+                return Ok((solved, periods, tank_vars));
+            };
+            let Columns {
+                mut x_l,
+                mut x_u,
+                mut x0,
+            } = cols;
+            for (k, (snap, period)) in snapshots.iter().zip(&periods).enumerate() {
+                simulated::place(&mut x0, snap, period, &states[k], bases);
+                for (var, speed) in period.speed_var.iter().zip(&speeds[k]) {
+                    if let Some(v) = *var {
+                        x0[v] = *speed;
+                    }
+                }
+                for ((t, vars), end) in tanks.iter().zip(&tank_vars).zip(&ends[k]) {
+                    x0[vars[k]] = end / level_scale(t.area.unwrap_or(f64::NAN), k + 1);
+                }
+            }
+            simulated::hold(&pairs, &x0, &mut x_l, &mut x_u, &mut rows);
+            simulated::stay_in_fits(&periods, q_base, &mut rows);
+            if let Some(last) = last {
+                x0.copy_from_slice(last);
+            }
+            for ((x, lo), hi) in x0.iter_mut().zip(&x_l).zip(&x_u) {
+                *x = x.clamp(*lo, *hi);
+            }
+            let units = simulated::flow_units(snapshots, &periods, &x0, q_base);
+            simulated::rescale(
+                &units,
+                &mut x0,
+                &mut x_l,
+                &mut x_u,
+                &mut rows,
+                &mut objective,
+            );
+            simulated::least_slopes(snapshots, &periods, &x0, &mut rows);
+            let mut solved = solve(
+                WaterNlp::new(x_l, x_u, x0, rows, objective),
+                Vec::new(),
+                formulation,
+                options,
+                Some(if last.is_some() {
+                    simulated::REFIT_SETTINGS
+                } else {
+                    simulated::SETTINGS
+                }),
+                progress,
+            )?;
+            for (x, unit) in solved.x.iter_mut().zip(&units) {
+                *x *= unit;
+            }
+            solved.stage = Some(simulated::STAGE.to_owned());
+            solved.pairs = pairs.len();
+            Ok((solved, periods, tank_vars))
+        };
 
     // Solve, then refit each efficiency curve's power around every period's
     // operating point until they settle (no refit without a curve).
@@ -577,12 +696,12 @@ pub(crate) fn pump_schedule(
         }
         Ok(total)
     };
-    let mut centres: Vec<Vec<Option<f64>>> = Vec::new();
-    let mut refits = 0;
-    let mut best: Option<(f64, Built)> = None;
-    let (solved, periods, tank_vars) = loop {
-        let (solved, periods, tank_vars) = build_solve(&centres)?;
-        let next: Vec<Vec<Option<f64>>> = periods
+    let mut last: Option<Vec<f64>> = None;
+    let fit = |centres: &FlowCentres| {
+        let built = build_solve(centres, last.as_deref())?;
+        let (solved, periods, _) = &built;
+        let cost = exact_cost(&solved.x, periods)?;
+        let next = periods
             .iter()
             .map(|p| {
                 homologous_flows(
@@ -592,35 +711,51 @@ pub(crate) fn pump_schedule(
                 )
             })
             .collect();
-        let none = next.iter().flatten().all(Option::is_none);
-        let same =
-            centres.len() == next.len() && centres.iter().zip(&next).all(|(a, b)| settled(a, b));
-        let cost = exact_cost(&solved.x, &periods)?;
-        if none || same {
-            break (solved, periods, tank_vars);
+        if start.is_some() {
+            last = Some(solved.x.clone());
         }
-        if best.as_ref().is_none_or(|b| cost < b.0) {
-            best = Some((cost, (solved, periods, tank_vars)));
-        }
-        if refits == MAX_REFITS {
-            // Unsettled: keep the refit whose schedule costs least.
-            let (_, built) = best.take().unwrap_or_else(|| unreachable!());
-            break built;
-        }
-        refits += 1;
-        if emit(progress, &Progress::Refit { refit: refits }) == Flow::Stop {
-            return Err(WaterFlowError::Stopped);
-        }
-        centres = next;
+        Ok(Fit { built, cost, next })
     };
+    let gain = start.as_ref().map(|_| simulated::REFIT_GAIN);
+    let Refitted {
+        built: (solved, periods, tank_vars),
+        centres,
+        refits,
+    } = refit(fit, gain, progress)?;
     let Solved {
-        x,
-        iterations,
+        mut x,
+        mut iterations,
         stage,
         pairs: n_pairs,
         ..
     } = solved;
 
+    // The exact hydraulics of the speeds found, without the least slopes,
+    // each tank carrying the level those flows give it.
+    if let Some(start) = &start {
+        let replay = Replay {
+            snapshots,
+            periods: &periods,
+            tank_vars: &tank_vars,
+            starts: &start.states,
+            energy,
+            recover: problem.tanks_recover,
+            seconds: &|k| horizon.seconds(k) as f64,
+            level_scale: &level_scale,
+            bases,
+        };
+        x = match replay.run(&x) {
+            // Flows far from the simulated ones leave the least slopes a loss
+            // that adds up over the tanks. Solved again around the flows
+            // found, they leave next to none.
+            Err(WaterFlowError::Solver(_)) => {
+                let (again, ..) = build_solve(&centres, Some(&x))?;
+                iterations = again.iterations;
+                replay.run(&again.x)?
+            }
+            replayed => replayed?,
+        };
+    }
     let tank_heads_at = |j: usize, k: usize| {
         if k == 0 {
             tanks[j].initial_head
@@ -662,40 +797,8 @@ pub(crate) fn pump_schedule(
         }
         // Each tank's balance, from the reported flows alone.
         for (j, t) in tanks.iter().enumerate() {
-            // At a limit EPANET checks each incident link. A simultaneous
-            // inflow cannot make a withdrawal from an empty tank replayable.
-            let start = tank_heads_at(j, k);
-            for (link, &q) in snap.links.iter().zip(&flows) {
-                let into = if link.to == t.node {
-                    q
-                } else if link.from == t.node {
-                    -q
-                } else {
-                    continue;
-                };
-                if (start <= t.min_head + crate::simulation::LIMIT_TOLERANCE && into < -1e-9)
-                    || (start >= t.max_head - crate::simulation::LIMIT_TOLERANCE && into > 1e-9)
-                {
-                    return Err(WaterFlowError::Solver(format!(
-                        "period {k} needs flow on {} that a tank limit would stop",
-                        link.id
-                    )));
-                }
-            }
-            let inflow: f64 = snap
-                .links
-                .iter()
-                .zip(&flows)
-                .map(|(l, q)| {
-                    if l.to == t.node {
-                        *q
-                    } else if l.from == t.node {
-                        -q
-                    } else {
-                        0.0
-                    }
-                })
-                .sum();
+            check_tank_links(snap, t, tank_heads_at(j, k), &flows, k)?;
+            let inflow = simulated::net_inflow(snap, &flows, t.node);
             let stored =
                 t.area.unwrap_or(f64::NAN) * (tank_heads_at(j, k + 1) - tank_heads_at(j, k));
             max_tank_residual = max_tank_residual.max((stored - dt * inflow).abs());
@@ -776,6 +879,188 @@ pub(crate) fn pump_schedule(
 /// head variables.
 type Built = (Solved, Vec<Period>, Vec<Vec<usize>>);
 
+/// The flow each pump's power is fitted around, by period and link.
+type FlowCentres = Vec<Vec<Option<f64>>>;
+
+/// One solve of the refit loop: its exact cost, and the centres its flows
+/// give the next.
+struct Fit<T> {
+    built: T,
+    cost: f64,
+    next: FlowCentres,
+}
+
+/// The schedule [`refit`] keeps, with the centres it was built from.
+struct Refitted<T> {
+    built: T,
+    centres: FlowCentres,
+    refits: usize,
+}
+
+/// Solve, then refit around the flows found until they settle. Unsettled
+/// after [`MAX_REFITS`], keep the solve that costs least.
+///
+/// With a `gain`, also stop once a refit lowers the cost by less than that
+/// fraction, and let an earlier solve stand where a refit fails.
+fn refit<T>(
+    mut fit: impl FnMut(&FlowCentres) -> Result<Fit<T>, WaterFlowError>,
+    gain: Option<f64>,
+    progress: Option<&Monitor>,
+) -> Result<Refitted<T>, WaterFlowError> {
+    let mut centres = FlowCentres::new();
+    let mut refits = 0;
+    let mut best: Option<(f64, T, FlowCentres)> = None;
+    loop {
+        let Fit { built, cost, next } = match (fit(&centres), best.take()) {
+            (Ok(found), kept) => {
+                best = kept;
+                found
+            }
+            (Err(e), Some((_, built, centres)))
+                if gain.is_some() && !matches!(e, WaterFlowError::Stopped) =>
+            {
+                return Ok(Refitted {
+                    built,
+                    centres,
+                    refits,
+                });
+            }
+            (Err(e), _) => return Err(e),
+        };
+        let none = next.iter().flatten().all(Option::is_none);
+        let same =
+            centres.len() == next.len() && centres.iter().zip(&next).all(|(a, b)| settled(a, b));
+        if none || same {
+            return Ok(Refitted {
+                built,
+                centres,
+                refits,
+            });
+        }
+        let level =
+            gain.is_some_and(|gain| best.as_ref().is_some_and(|b| b.0 - cost < gain * b.0.abs()));
+        let kept = match best.take() {
+            Some(kept) if kept.0 <= cost => kept,
+            _ => (cost, built, centres),
+        };
+        if level || refits == MAX_REFITS {
+            let (_, built, centres) = kept;
+            return Ok(Refitted {
+                built,
+                centres,
+                refits,
+            });
+        }
+        best = Some(kept);
+        refits += 1;
+        if emit(progress, &Progress::Refit { refit: refits }) == Flow::Stop {
+            return Err(WaterFlowError::Stopped);
+        }
+        centres = next;
+    }
+}
+
+/// Refuse flow a tank limit would stop. At a limit EPANET checks each
+/// incident link: a simultaneous inflow cannot make a withdrawal from an
+/// empty tank replayable.
+fn check_tank_links(
+    snap: &HydraulicSnapshot,
+    tank: &HydraulicTank,
+    level: f64,
+    flows: &[f64],
+    period: usize,
+) -> Result<(), WaterFlowError> {
+    let empty = level <= tank.min_head + crate::simulation::LIMIT_TOLERANCE;
+    let full = level >= tank.max_head - crate::simulation::LIMIT_TOLERANCE;
+    for (link, &q) in snap.links.iter().zip(flows) {
+        let into = if link.to == tank.node {
+            q
+        } else if link.from == tank.node {
+            -q
+        } else {
+            continue;
+        };
+        if (empty && into < -1e-9) || (full && into > 1e-9) {
+            return Err(WaterFlowError::Solver(format!(
+                "period {period} needs flow on {} that a tank limit would stop",
+                link.id
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The exact hydraulics of a schedule found from the simulated states.
+struct Replay<'a> {
+    snapshots: &'a [HydraulicSnapshot],
+    periods: &'a [Period],
+    tank_vars: &'a [Vec<usize>],
+    /// Each period's simulated state, where GGA starts.
+    starts: &'a [GgaSolution],
+    energy: &'a PumpEnergyProblem,
+    /// Whether tanks end no lower than they start.
+    recover: bool,
+    seconds: &'a dyn Fn(usize) -> f64,
+    level_scale: &'a dyn Fn(f64, usize) -> f64,
+    bases: Bases,
+}
+
+impl Replay<'_> {
+    /// `found` with the heads and flows GGA gives at its speeds, each tank
+    /// carrying the level those flows leave.
+    ///
+    /// # Errors
+    /// [`WaterFlowError::Solver`] where the replay leaves demand unserved,
+    /// passes a limit, or needs flow a tank limit would stop.
+    fn run(&self, found: &[f64]) -> Result<Vec<f64>, WaterFlowError> {
+        let within = |id: &str, by: f64| {
+            if by <= simulated::REPLAY_TOLERANCE {
+                return Ok(());
+            }
+            Err(WaterFlowError::Solver(format!(
+                "replayed exactly, the schedule passes a limit at {id} by {by:.3} m"
+            )))
+        };
+        let Bases { q_base, .. } = self.bases;
+        let tanks = &self.snapshots[0].tanks;
+        let mut level: Vec<f64> = tanks.iter().map(|t| t.initial_head).collect();
+        let mut x = found.to_vec();
+        for (k, (snap, period)) in self.snapshots.iter().zip(self.periods).enumerate() {
+            let speeds = period_speeds(period, &x);
+            let state = simulated::state_at(snap, &speeds, &level, Some(&self.starts[k].start))?;
+            if let Some(&i) = state.disconnected.first() {
+                return Err(WaterFlowError::Solver(format!(
+                    "replayed exactly, period {k} leaves {} without a source for its demand",
+                    snap.nodes[i].id
+                )));
+            }
+            for (i, (node, head)) in snap.nodes.iter().zip(&state.heads).enumerate() {
+                let defined = node.fixed_head.is_none() && !state.undefined_heads.contains(&i);
+                if let Some(floor) = self.energy.floor(node).filter(|_| defined) {
+                    within(&node.id, node.elevation + floor - head)?;
+                }
+            }
+            simulated::place(&mut x, snap, period, &state, self.bases);
+            let flows = period_flows(period, &x, q_base);
+            let dt = (self.seconds)(k);
+            for ((t, vars), h) in tanks.iter().zip(self.tank_vars).zip(&mut level) {
+                check_tank_links(snap, t, *h, &flows, k)?;
+                let area = t.area.unwrap_or(f64::NAN);
+                *h += dt * simulated::net_inflow(snap, &flows, t.node) / area;
+                let least = if k + 1 == self.snapshots.len() && self.recover {
+                    t.initial_head.max(t.min_head)
+                } else {
+                    t.min_head
+                };
+                within(&snap.nodes[t.node].id, least - *h)?;
+                within(&snap.nodes[t.node].id, *h - t.max_head)?;
+                x[vars[k]] = *h / (self.level_scale)(area, k + 1);
+            }
+        }
+        Ok(x)
+    }
+}
+
 /// Each snapshot link's flow in a period, m³/s.
 fn period_flows(period: &Period, x: &[f64], q_base: f64) -> Vec<f64> {
     period
@@ -818,4 +1103,384 @@ fn period_heads(period: &Period, snap: &HydraulicSnapshot, x: &[f64], h_base: f6
             (None, None) => unreachable!("every node is fixed or a junction"),
         })
         .collect()
+}
+
+#[cfg(all(test, feature = "pounce"))]
+mod tests {
+    use super::super::{EfficiencyModel, PumpSpeedRange};
+    use super::*;
+
+    /// A pump fills a tank that feeds one zone through a loop of pipes and
+    /// another through a pressure reducing valve that throttles. `P5` ends at
+    /// a junction without demand, so nothing flows in it.
+    const NETWORK: &str = "\
+[JUNCTIONS]
+J1  0  0
+J2  0  100  d
+J3  0  0
+J4  5  20   d
+J5  0  0
+
+[RESERVOIRS]
+R   0
+
+[TANKS]
+T   40  3  1  6  20  0  *
+
+[PIPES]
+P1  J1  J2  500  300  130  0  Open
+P2  J2  T   200  300  130  0  Open
+P3  J1  J3  400  300  130  0  Open
+P4  J3  T   300  300  130  0  Open
+P5  J3  J5  100  100  130  0  Open
+
+[PUMPS]
+PU  R  J1  HEAD C1
+
+[VALVES]
+V   J2  J4  200  PRV  25  0
+
+[CURVES]
+C1  200  60
+E1  50   40
+E1  200  75
+E1  350  45
+
+[PATTERNS]
+d  1.0  1.5  0.5  1.0
+
+[ENERGY]
+Pump  PU  Efficiency  E1
+
+[OPTIONS]
+Units     CMH
+Headloss  H-W
+
+[TIMES]
+Duration           4:00
+Hydraulic Timestep 1:00
+Pattern Timestep   1:00
+
+[END]
+";
+
+    fn solve_by(
+        method: Method,
+        efficiency: EfficiencyModel,
+        min_pressure: f64,
+    ) -> Result<PumpScheduleSolution, WaterFlowError> {
+        let net = powerio_water::inp::read_inp(NETWORK).unwrap().network;
+        let problem = PumpScheduleProblem {
+            energy: PumpEnergyProblem {
+                efficiency,
+                min_pressure,
+                speeds: vec![PumpSpeedRange {
+                    pump: "PU".into(),
+                    min: 0.7,
+                    max: 1.3,
+                }],
+                ..PumpEnergyProblem::default()
+            },
+            prices: EnergyPrices::PerPeriod(vec![1.0, 3.0, 1.0, 2.0]),
+            ..PumpScheduleProblem::default()
+        };
+        schedule_by(
+            &problem.horizon(&net).unwrap(),
+            NlpFormulation::Nc,
+            &problem,
+            WaterNlpOptions::default(),
+            method,
+            None,
+        )
+    }
+
+    #[test]
+    fn simulated_states_agree_with_complementarity() {
+        let constant = EfficiencyModel::Constant(0.75);
+        let paired = solve_by(Method::Complementarity, constant.clone(), 0.0).unwrap();
+        // Complementarity's cost with the efficiency curve, recorded: its
+        // refits are slow.
+        for (efficiency, cost) in [(constant, paired.cost), (EfficiencyModel::Network, 88.0356)] {
+            let held = solve_by(Method::SimulatedStates, efficiency, 0.0).unwrap();
+            eprintln!(
+                "{cost} by complementarity, {} from the simulated states ({} iterations, {} refits)",
+                held.cost, held.iterations, held.refits
+            );
+            assert_eq!(held.stage.as_deref(), Some(simulated::STAGE));
+            assert!((held.cost - cost).abs() < 1e-3 * cost);
+            // The replay leaves every law as exact as GGA solves it.
+            assert!(held.max_tank_residual < 1e-6);
+            for period in &held.periods {
+                assert!(
+                    period.residuals.max_head_residual < 1e-5,
+                    "{:?}",
+                    period.residuals
+                );
+                assert!(period.residuals.max_balance_residual < 1e-6);
+                // The valve holds its set point: J4 at 5 m carries 25 m.
+                assert!((period.heads[3] - 30.0).abs() < 1e-3);
+            }
+            let heads = &held.tanks[0].heads;
+            assert!(heads
+                .iter()
+                .all(|h| (41.0 - 0.01..=46.0 + 0.01).contains(h)));
+            assert!(heads[4] >= heads[0] - simulated::REPLAY_TOLERANCE);
+        }
+    }
+
+    /// Replay the simulated horizon of `inp` as a schedule, with the link
+    /// `shut` closed in the replay alone.
+    fn replay(inp: &str, shut: Option<&str>) -> Result<Vec<f64>, WaterFlowError> {
+        let net = powerio_water::inp::read_inp(inp).unwrap().network;
+        let problem = PumpScheduleProblem {
+            tanks_recover: false,
+            ..PumpScheduleProblem::default()
+        };
+        let horizon = problem.horizon(&net).unwrap();
+        let snapshots = &horizon.snapshots;
+        let bases = Bases::of(snapshots);
+        let (mut cols, mut rows, mut pairs) = (Columns::default(), Vec::new(), Vec::new());
+        let tank_vars: Vec<Vec<usize>> = snapshots[0]
+            .tanks
+            .iter()
+            .map(|_| snapshots.iter().map(|_| cols.add(0.0, 1.0, 0.0)).collect())
+            .collect();
+        let periods: Vec<Period> = snapshots
+            .iter()
+            .enumerate()
+            .map(|(k, snap)| {
+                let mut tank_heads = vec![None; snap.nodes.len()];
+                for (t, vars) in snap.tanks.iter().zip(&tank_vars).filter(|_| k > 0) {
+                    tank_heads[t.node] = Some(vars[k - 1]);
+                }
+                build_period(
+                    snap,
+                    NlpFormulation::Nc,
+                    Some(&problem.energy),
+                    &tank_heads,
+                    Centres::near(&[]),
+                    bases,
+                    &mut cols,
+                    &mut rows,
+                    &mut pairs,
+                )
+                .unwrap()
+            })
+            .collect();
+        let seconds: Vec<f64> = (0..snapshots.len())
+            .map(|k| horizon.seconds(k) as f64)
+            .collect();
+        let start = simulated::simulate(snapshots, &problem.energy, &seconds).unwrap();
+        let mut replayed = snapshots.clone();
+        for link in replayed.iter_mut().flat_map(|s| &mut s.links) {
+            if shut == Some(link.id.as_str()) {
+                link.law = powerio_water::hydraulics::LinkLaw::Closed;
+            }
+        }
+        Replay {
+            snapshots: &replayed,
+            periods: &periods,
+            tank_vars: &tank_vars,
+            starts: &start.states,
+            energy: &problem.energy,
+            recover: problem.tanks_recover,
+            seconds: &|k| seconds[k],
+            level_scale: &|_, _| 1.0,
+            bases,
+        }
+        .run(&cols.x0)
+    }
+
+    /// `P2` is the only supply of `J2`.
+    #[test]
+    fn a_replay_that_leaves_demand_unserved_is_refused() {
+        let inp = "\
+[JUNCTIONS]
+J1  0  10
+J2  0  50
+
+[RESERVOIRS]
+R   50
+
+[PIPES]
+P1  R   J1  100  300  130  0  Open
+P2  J1  J2  100  300  130  0  Open
+
+[OPTIONS]
+Units     CMH
+Headloss  H-W
+
+[TIMES]
+Duration           2:00
+Hydraulic Timestep 1:00
+
+[END]
+";
+        replay(inp, None).unwrap();
+        match replay(inp, Some("P2")) {
+            Err(WaterFlowError::Solver(m)) => {
+                assert!(m.contains("period 0 leaves J2 without a source"), "{m}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The first hour takes the tank 32 mm down, to 5 mm below its minimum;
+    /// the second draws 3 mm more. Both levels are within the replay's
+    /// tolerance, but the empty tank cannot supply the second.
+    #[test]
+    fn a_replay_that_draws_from_an_empty_tank_is_refused() {
+        let inp = |least: f64| {
+            format!(
+                "\
+[JUNCTIONS]
+J   0  10  d
+
+[TANKS]
+T   40  3  {least}  6  20  0
+
+[PIPES]
+P   T  J  100  300  130  0  Open
+
+[PATTERNS]
+d  1.0  0.1
+
+[OPTIONS]
+Units     CMH
+Headloss  H-W
+
+[TIMES]
+Duration           2:00
+Hydraulic Timestep 1:00
+Pattern Timestep   1:00
+
+[END]
+"
+            )
+        };
+        replay(&inp(1.0), None).unwrap();
+        match replay(&inp(2.973), None) {
+            Err(WaterFlowError::Solver(m)) => {
+                assert!(m.contains("period 1 needs flow on P"), "{m}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Refit through solves of these costs (`None` fails), each asking for
+    /// the next whole number as its centre. Returns the solve kept, by
+    /// index, and its centres.
+    fn refitted(costs: &[Option<f64>]) -> (usize, FlowCentres) {
+        let mut solves = 0;
+        let fit = |_: &FlowCentres| {
+            let built = solves;
+            solves += 1;
+            let cost = costs[built].ok_or_else(|| WaterFlowError::Solver("no fit".into()))?;
+            Ok(Fit {
+                built,
+                cost,
+                next: vec![vec![Some(solves as f64)]],
+            })
+        };
+        let kept = refit(fit, Some(1e-3), None).unwrap();
+        (kept.built, kept.centres)
+    }
+
+    #[test]
+    fn a_kept_schedule_keeps_its_own_centres() {
+        let around = |centre: f64| vec![vec![Some(centre)]];
+        // A failed refit leaves the solve before it.
+        assert_eq!(refitted(&[Some(9.0), Some(5.0), None]), (1, around(1.0)));
+        // A dearer refit ends the loop on the cheaper one before it.
+        assert_eq!(
+            refitted(&[Some(9.0), Some(5.0), Some(6.0)]),
+            (1, around(1.0))
+        );
+        // The first solve has no centres.
+        assert_eq!(refitted(&[Some(9.0), None]), (0, FlowCentres::new()));
+        // A refit that gains little is still the cheapest.
+        assert_eq!(refitted(&[Some(9.0), Some(8.9999)]), (1, around(1.0)));
+    }
+
+    /// A line of `n` junctions from a reservoir: `2 n + 1` nodes and links.
+    #[test]
+    fn the_time_step_does_not_change_the_method() {
+        let large = |n: usize, step: &str| {
+            let mut inp = String::from("[RESERVOIRS]\nJ0 50\n[JUNCTIONS]\n");
+            for i in 1..=n {
+                inp += &format!("J{i} 0 0.01\n");
+            }
+            inp += "[PIPES]\n";
+            for i in 1..=n {
+                inp += &format!("P{i} J{} J{i} 10 300 130 0 Open\n", i - 1);
+            }
+            inp += &format!(
+                "[OPTIONS]\nUnits CMH\nHeadloss H-W\n[TIMES]\nDuration 24:00\n\
+                 Hydraulic Timestep {step}\n[END]\n"
+            );
+            let net = powerio_water::inp::read_inp(&inp).unwrap().network;
+            let problem = PumpScheduleProblem::default();
+            simulated::is_large(&problem.horizon(&net).unwrap().snapshots[0])
+        };
+        for step in ["1:00", "0:15"] {
+            assert!(large(400, step));
+            assert!(!large(399, step));
+        }
+    }
+
+    #[test]
+    fn a_floor_no_pump_can_reach_is_named() {
+        // The shutoff head is 80 m (4/3 of the design head), so 135.2 m at
+        // the highest speed.
+        let floor = |p| solve_by(Method::Complementarity, EfficiencyModel::default(), p);
+        match floor(140.0) {
+            Err(WaterFlowError::Infeasible(m)) => {
+                // J4 stands 5 m above the rest.
+                assert!(m.contains("J4 is 9.80 m above"), "{m}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// `J5` stands on a hill above every source, so no floor of zero can hold
+    /// there; it has no demand.
+    #[test]
+    fn a_floor_only_where_water_is_drawn_leaves_a_dry_hill_alone() {
+        let hill = NETWORK.replace("J5  0  0", "J5  200  0");
+        let net = powerio_water::inp::read_inp(&hill).unwrap().network;
+        let problem = |at_demand: bool| PumpScheduleProblem {
+            energy: PumpEnergyProblem {
+                floor_at_demand_only: at_demand,
+                min_pressure: 20.0,
+                speeds: vec![PumpSpeedRange {
+                    pump: "PU".into(),
+                    min: 0.7,
+                    max: 1.3,
+                }],
+                ..PumpEnergyProblem::default()
+            },
+            ..PumpScheduleProblem::default()
+        };
+        let solve_with = |p: &PumpScheduleProblem| {
+            optimize_pump_schedule(&net, NlpFormulation::Nc, p, WaterNlpOptions::default())
+        };
+        match solve_with(&problem(false)) {
+            Err(WaterFlowError::Infeasible(m)) => assert!(m.contains("J5"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        let solved = solve_with(&problem(true)).unwrap();
+        for period in &solved.periods {
+            // J2 and J4 draw water, at 0 and 5 m.
+            assert!(period.heads[1] >= 20.0 - 1e-6 && period.heads[3] >= 25.0 - 1e-6);
+            assert!(period.heads[4] < 200.0);
+        }
+        let options = crate::WaterFlowOptions::default();
+        let bound = crate::pump_schedule_lower_bound(&net, &problem(true), options).unwrap();
+        assert!(bound.lower_bound <= solved.cost * (1.0 + 1e-6));
+        assert!(
+            bound.lower_bound > 0.5 * solved.cost,
+            "{bound:?} {}",
+            solved.cost
+        );
+    }
 }

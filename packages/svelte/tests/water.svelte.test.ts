@@ -504,6 +504,7 @@ describe('scheduleProblem', () => {
 			energy: {
 				efficiency: 'Network',
 				min_pressure: 14,
+				floor_at_demand_only: true,
 				speeds: [{ pump: '9', min: 0.5, max: 1.2 }]
 			},
 			prices: 'Network',

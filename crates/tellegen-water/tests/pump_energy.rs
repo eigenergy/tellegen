@@ -40,6 +40,7 @@ fn problem(max_speed: f64) -> PumpEnergyProblem {
     PumpEnergyProblem {
         efficiency: EfficiencyModel::Constant(0.75),
         min_pressure: 30.0,
+        floor_at_demand_only: false,
         pressure_overrides: Vec::new(),
         speeds: vec![PumpSpeedRange {
             pump: "PU".into(),
@@ -186,6 +187,7 @@ fn feature_tour_pump_speed() {
         // above the tank's head would need the pump to fill the tank, and
         // J22 is behind the PRV.
         min_pressure: 79.0,
+        floor_at_demand_only: false,
         pressure_overrides: vec![("Hill Top".into(), 60.0), ("J22".into(), 20.0)],
         speeds: vec![PumpSpeedRange {
             pump: "PU9".into(),
