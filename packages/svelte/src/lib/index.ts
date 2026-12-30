@@ -69,6 +69,7 @@ export type { WaterExample } from './controller/water-actions.svelte.js';
 export type { PanelSide, PanelPosition, PanelBounds } from './panels.svelte.js';
 export { default as LearnMore } from './components/learn/LearnMore.svelte';
 export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';
+export { default as LearnNoteView } from './components/learn/LearnNoteView.svelte';
 export { getLearnMore, LearnMoreState } from './learn/state.svelte.js';
 export { LEARN_NOTES } from './learn/notes.js';
 export {

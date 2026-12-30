@@ -48,6 +48,10 @@
       "svelte": "./dist/components.js",
       "default": "./dist/components.js"
     },
+    "./learn-math": {
+      "types": "./dist/learn-math.d.ts",
+      "default": "./dist/learn-math.js"
+    },
     "./map": {
       "types": "./dist/map.d.ts",
       "svelte": "./dist/map.js",

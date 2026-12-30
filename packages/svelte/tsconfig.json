@@ -8,6 +8,7 @@
     "moduleDetection": "force",
     "moduleResolution": "bundler",
     "noEmit": true,
+    "rewriteRelativeImportExtensions": true,
     "paths": {
       "@tellegen/svelte/maplibre-worker": ["./src/lib/maplibre-worker.ts"]
     },

@@ -19,7 +19,8 @@ Use `LearnMoreButton` in another control group. It carries
 calculation, pass the host's entries as `notes` to `LearnMore` and use
 `note` to select a particular ID. See the
 [DC OPF source](https://github.com/eigenergy/tellegen/blob/main/packages/svelte/src/lib/learn/sources/dcopf.ts)
-for an example with equations and units.
+for an example with equations and units, and
+[Notes in an app](#notes-in-an-app) to typeset your own.
 
 ## Write a note
 
@@ -63,3 +64,49 @@ its own entries to `LearnMore`. Each entry's `load` returns
 `withMath(source, math)`, the note joined with its generated math.
 
 The note and its typeset math load the first time the panel opens.
+
+## Notes in an app
+
+An app typesets its own notes at build time with
+`@tellegen/svelte/learn-math`. The module runs in Node and loads no
+component or browser code. It uses the same KaTeX options as the package's
+notes.
+
+| Export | Use |
+| --- | --- |
+| `typesetNote(source)` | The `LearnNote`: the source with its typeset `math` |
+| `typesetMath(source)` | The `RenderedMath` alone, for a build step that writes a module |
+| `LEARN_KATEX_OPTIONS` | The KaTeX options, including the `\sym` macro |
+| `KATEX_VERSION` | The KaTeX version that typesets the note |
+
+Both functions throw when a note names a symbol it does not define, defines
+one twice or has TeX that KaTeX rejects.
+
+```js
+// scripts/notes.mjs, run before the build
+import { writeFileSync } from 'node:fs';
+import { typesetNote } from '@tellegen/svelte/learn-math';
+import storage from '../src/lib/notes/storage.js';
+
+writeFileSync('src/lib/notes/storage.json', JSON.stringify(typesetNote(storage)));
+```
+
+Give `LearnMore` an entry whose `load` imports that file. To show a note in
+a popover or page of your own, render `LearnNoteView` from
+`@tellegen/svelte/components` with the note as its one prop, `note`. It
+needs no panel and imports KaTeX's stylesheet itself. Place it inside the
+provider's `.tellegen` element, where the type and colour tokens apply.
+Its symbols respond to focus, taps and the pointer as they do in the panel.
+
+The stylesheet loads KaTeX's fonts. Vite inlines small files as `data:`
+URLs, and a content security policy with `font-src 'self'` blocks those.
+Keep the fonts as files:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+	build: {
+		assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined)
+	}
+});
+```

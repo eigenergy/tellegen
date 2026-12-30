@@ -9,7 +9,7 @@
 	const terms = $derived(noteTerms(note));
 	const popoverId = $props.id();
 	// The HTML below is KaTeX output made at build time from the note's own TeX
-	// (scripts/learn-math.mjs), never text a viewer supplies.
+	// (`typesetMath` in learn-math.ts), never text a viewer supplies.
 
 	/** The symbol in focus: what it is, where to show it, and what put it there. Only the
 	 * pointer leaving clears a hovered symbol, and only focus leaving a focused one; a

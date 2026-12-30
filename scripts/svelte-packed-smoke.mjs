@@ -253,6 +253,7 @@ export default defineConfig({
   import type { TellegenMapProps } from "@tellegen/svelte/map";
   import {
     FormulationSelector,
+    LearnNoteView,
     MenuBar as ComponentMenuBar,
     type MenuEntry as ComponentEntry,
     type MenuSpec as ComponentMenu
@@ -265,6 +266,10 @@ export default defineConfig({
   const toolbar: ComponentProps<typeof CaseFileMenu> & ComponentProps<typeof FormulationSelector> =
     { bar: true };
   void toolbar;
+  // A host can show a typeset note in its own popover.
+  type NoteProps = ComponentProps<typeof LearnNoteView>;
+  const noteProps: NoteProps | null = null;
+  void noteProps;
 
 
   const mapProps: Partial<TellegenMapProps> = {};
@@ -296,6 +301,12 @@ export default defineConfig({
     `import { mount } from "svelte";
 import { AppFooter } from "@tellegen/svelte/components";
 import { MAP_PALETTE, type MapPalette, type TellegenUiConfig } from "@tellegen/svelte";
+// The typesetter runs at build time; the page imports only its types.
+import type { LEARN_KATEX_OPTIONS, typesetNote } from "@tellegen/svelte/learn-math";
+const typeset: typeof typesetNote | null = null;
+const options: typeof LEARN_KATEX_OPTIONS | null = null;
+void typeset;
+void options;
 // A palette defined before uniform-price colouring still type-checks.
 const { outline, outlineStrong, highlight, highlightSoft, selected, grey,
   greyLine, substation, substationLine, neutral } = MAP_PALETTE.light;
@@ -387,6 +398,21 @@ async function assertBuildOutput() {
   }
 
   console.log(`packed Svelte consumer emitted ${wasmFiles.length} wasm assets`);
+}
+
+// A host typesets its own notes in Node with the package's KaTeX setup.
+function assertLearnMath() {
+  const tex = JSON.stringify(String.raw`\sym{x}{x} = 1`);
+  const script = `
+    import { KATEX_VERSION, typesetNote } from "@tellegen/svelte/learn-math";
+    const note = typesetNote({
+      id: "smoke", title: "Smoke", summary: "", symbols: [{ id: "x", tex: "x", meaning: "x" }],
+      sensitivities: [], sections: [{ heading: "One", text: "{x}", equations: [${tex}] }],
+    });
+    if (!note.math.display[${tex}].includes('data-sym="x"')) throw new Error("no symbol mark");
+    console.log("typeset a note with KaTeX " + KATEX_VERSION);
+  `;
+  run(process.execPath, ["--input-type=module", "-e", script], { cwd: consumerDir });
 }
 
 async function freePort() {
@@ -503,6 +529,7 @@ try {
   }
   run("npm", ["run", "build"], { cwd: consumerDir });
   await assertBuildOutput();
+  assertLearnMath();
   await assertDevServer();
   // The opt-in entry point must also survive packing and resolve the host's one protocol copy.
   const webmcpTarball = await packWorkspace("@tellegen/webmcp");

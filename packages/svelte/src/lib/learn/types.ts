@@ -4,8 +4,9 @@
  * note's symbol table, so pointing at it shows what it means. In a section's text,
  * `{id}` names a symbol or a sensitivity and shows it in place.
  *
- * The TeX is typeset ahead of time by `scripts/learn-math.mjs`, which writes the
- * HTML to a `generated/` module beside the note; nothing typesets in the browser. */
+ * The TeX is typeset ahead of time with `@tellegen/svelte/learn-math`; in this
+ * repository `scripts/learn-math.mjs` writes the HTML to a `generated/` module beside
+ * the note. Nothing typesets in the browser. */
 export interface LearnNoteSource {
 	/** A formulation id such as `dcopf`, or a model id a page names. */
 	id: string;
