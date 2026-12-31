@@ -8,6 +8,8 @@ import type { LearnNoteSource } from '../types.js';
 // and transformer data in `electrical/params.rs` and `electrical/branches.rs`, units in
 // `electrical/generators.rs`, links in `plan_links` (`synchronous.rs`), the corridor plan in
 // `electrical/planning.rs`, reactive support in `electrical/reactive.rs`, the checks in
+// `validate.rs`, the capacitor removal of `Generator::run_ac` in `session.rs` with
+// `remove_capacitors_above` in `electrical/reactive.rs` and `voltage_out_of_band_warning` in
 // `validate.rs`, calibration in `calibrate.rs` with the targets of
 // `CalibrationTargets::published` in `request.rs`, and the streams in `rng.rs`.
 const note: LearnNoteSource = {
@@ -181,6 +183,13 @@ const note: LearnNoteSource = {
 			equations: [
 				String.raw`\sym{tau}{\tau_k} = |\sym{f}{f_k}| / \sym{sbar}{\bar s_k}, \qquad \sym{eta}{\eta} = \frac{\#\{k : \sym{tau}{\tau_k} \ge 0.999\}}{\#\{k\}}`,
 				String.raw`\sym{taumax}{\tau_{\max}} = \max_k \sym{tau}{\tau_k}, \qquad \sym{tau90}{\tau_{90}} = \sym{tau}{\tau}_{(\operatorname{round}(0.9(K - 1)))}`
+			]
+		},
+		{
+			heading: 'Capacitors removed at validation',
+			text: 'When the AC power flow of a synthetic grid converges with a bus above {Vem}, the capacitor banks at every bus above {Vpl} are removed and the flow is solved again, at most 4 times, with the warning capacitors_removed_at_validation. If a converged flow still leaves a bus outside the emergency limits, the warning ac_pf_voltage_out_of_band names the worst bus.',
+			equations: [
+				String.raw`\begin{aligned} &\text{while converged and } \max_i \sym{Vm}{|V_i|} > \sym{Vem}{\bar V^{\mathrm{em}}}\text{:} \\ &\quad \sym{Bi}{B_i} \leftarrow 0 \ \text{ where } \sym{Bi}{B_i} > 0 \text{ and } \sym{Vm}{|V_i|} > \sym{Vpl}{\bar V^{\mathrm{pl}}} \\ &\quad \text{stop if none was removed, else solve again} \\ &\text{at most 4 rounds} \end{aligned}`
 			]
 		},
 		{
@@ -558,6 +567,24 @@ const note: LearnNoteSource = {
 			tex: String.raw`B_i`,
 			meaning: 'Shunt bank at bus i rated at 1 pu, to 0.1 MVAr; positive is a capacitor',
 			unit: 'MVAr'
+		},
+		{
+			id: 'Vm',
+			tex: String.raw`|V_i|`,
+			meaning: 'Voltage magnitude at bus i in the AC power flow',
+			unit: 'pu'
+		},
+		{
+			id: 'Vem',
+			tex: String.raw`\bar V^{\mathrm{em}}`,
+			meaning: 'Upper emergency voltage limit, 1.1 unless the request sets another',
+			unit: 'pu'
+		},
+		{
+			id: 'Vpl',
+			tex: String.raw`\bar V^{\mathrm{pl}}`,
+			meaning: 'Upper normal voltage limit, 1.05 unless the request sets another',
+			unit: 'pu'
 		},
 		{ id: 'tau', tex: String.raw`\tau_k`, meaning: 'Loading of branch k in the DC OPF' },
 		{ id: 'taumax', tex: String.raw`\tau_{\max}`, meaning: 'Largest branch loading' },
