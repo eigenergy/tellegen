@@ -35,7 +35,7 @@
 		"@deck.gl/layers": "^9.4.2",
 		"@deck.gl/maplibre": "^9.4.2",
 		"@tellegen/analytics": "^0.1.1",
-		"@tellegen/svelte": "^0.12.6",
+		"@tellegen/svelte": "^0.12.7",
 		"@tellegen/webmcp": "^0.5.1",
 		"maplibre-gl": "^6.23.1",
 		"uqr": "^0.1.3"
