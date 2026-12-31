@@ -6,18 +6,25 @@ use axum::{
     http::{header, HeaderMap, HeaderValue},
 };
 use flate2::{write::GzEncoder, Compression};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::io::BufWriter;
 
-pub(super) const PROFILE: &str = "application/json; profile=tellegen-routes-v1";
-const OFFER: &str = "application/json; profile=tellegen-routes-v1, application/json";
+const PRETTY: &str = "application/json; profile=tellegen-routes-v1";
+const COMPACT: &str = "application/json; profile=tellegen-routes-v2";
+const LEGACY_OFFER: &str = "application/json; profile=tellegen-routes-v1, application/json";
+const OFFER: &str = "application/json; profile=tellegen-routes-v2, application/json; profile=tellegen-routes-v1, application/json";
 
-pub(super) fn accepted(headers: &HeaderMap) -> bool {
-    headers
+pub(super) fn accepted(headers: &HeaderMap, profile: &str) -> bool {
+    // Older clients always rebuild indented arrays. Never send them v2.
+    let mut accepts = headers
         .get_all(header::ACCEPT)
         .iter()
-        .map(HeaderValue::as_bytes)
-        .eq([OFFER.as_bytes()])
+        .map(HeaderValue::as_bytes);
+    let first = accepts.next();
+    accepts.next().is_none()
+        && (first == Some(OFFER.as_bytes())
+            || (profile == PRETTY && first == Some(LEGACY_OFFER.as_bytes())))
 }
 
 #[derive(Serialize)]
@@ -39,7 +46,7 @@ struct Point {
     y: f64,
 }
 
-fn array(path: &[[f64; 2]]) -> Option<String> {
+fn array(path: &[[f64; 2]], compact: bool) -> Option<String> {
     // Restrict substitutions to non-integral geographic decimals. Integer
     // suffixes, signed zero and exponent notation can differ in JSON.stringify.
     if path.len() <= 2
@@ -51,6 +58,9 @@ fn array(path: &[[f64; 2]]) -> Option<String> {
         return None;
     }
     let points: Vec<_> = path.iter().map(|&[x, y]| Point { x, y }).collect();
+    if compact {
+        return serde_json::to_string(&points).ok();
+    }
     Some(
         serde_json::to_string_pretty(&points)
             .ok()?
@@ -58,28 +68,39 @@ fn array(path: &[[f64; 2]]) -> Option<String> {
     )
 }
 
-pub(super) fn gzip(source: &str, branches: &[NetworkBranch]) -> Option<Bytes> {
+pub(super) fn gzip(source: &str, branches: &[NetworkBranch]) -> Option<(&'static str, Bytes)> {
+    #[derive(Deserialize)]
+    struct Network<'a> {
+        #[serde(borrow)]
+        branches: Vec<Branch<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct Branch<'a> {
+        #[serde(borrow)]
+        route: Option<&'a RawValue>,
+    }
+
     if !branches.iter().any(|b| b.path.len() > 2) {
         return None;
     }
-    // Walk the original branch records once. A different layout, extra point
-    // fields or a display-only route must leave the source bytes untouched.
-    let (_, tail) = source.split_once("\n      \"branches\": [")?;
-    let (rows, _) = tail.split_once("\n      ]")?;
-    let mut offset = source.len() - tail.len();
+    let compact = !source.contains('\n');
+    let network = super::module_data::<Network>(source)?;
     let mut literal = 0;
     let mut pieces = Vec::new();
-    for (index, row) in rows.split_inclusive("\n        }").enumerate() {
-        offset += row.len();
-        let Some((_, route)) = row.split_once("\n          \"route\": ") else {
+    for (index, row) in network.branches.iter().enumerate() {
+        let Some(route) = row.route else { continue };
+        let Some(expected) = array(&branches.get(index)?.path, compact) else {
             continue;
         };
-        let Some(expected) = array(&branches.get(index)?.path) else {
-            continue;
-        };
-        if route.starts_with(&expected) {
-            let start = offset - route.len();
-            pieces.push(Piece::Literal(&source[literal..start]));
+        // The borrowed RawValue is the exact span of this branch's route.
+        // Keep alternate spellings, extra fields and display-only paths literal.
+        if route.get() == expected {
+            let start = route
+                .get()
+                .as_ptr()
+                .addr()
+                .checked_sub(source.as_ptr().addr())?;
+            pieces.push(Piece::Literal(source.get(literal..start)?));
             pieces.push(Piece::Branch(index));
             literal = start + expected.len();
         }
@@ -88,13 +109,14 @@ pub(super) fn gzip(source: &str, branches: &[NetworkBranch]) -> Option<Bytes> {
         return None;
     }
     pieces.push(Piece::Literal(&source[literal..]));
-    let compact = Compact {
+    let payload = Compact {
         id: tellegen::document::content_id(source.as_bytes()),
         pieces,
     };
     let mut writer = BufWriter::new(GzEncoder::new(Vec::new(), Compression::best()));
-    serde_json::to_writer(&mut writer, &compact).ok()?;
-    writer.into_inner().ok()?.finish().ok().map(Bytes::from)
+    serde_json::to_writer(&mut writer, &payload).ok()?;
+    let bytes = writer.into_inner().ok()?.finish().ok()?;
+    Some((if compact { COMPACT } else { PRETTY }, Bytes::from(bytes)))
 }
 
 #[cfg(test)]
@@ -112,11 +134,11 @@ mod tests {
     #[test]
     fn uncertain_or_changed_paths_stay_literal() {
         let path = [[-85.125, 34.25]; 3];
-        assert!(array(&path[..2]).is_none());
+        assert!(array(&path[..2], true).is_none());
         for x in [-0.0, -85.0, 1e-8, 1e30, f64::NAN, f64::INFINITY] {
             let mut unsafe_path = path;
             unsafe_path[1][0] = x;
-            assert!(array(&unsafe_path).is_none());
+            assert!(array(&unsafe_path, true).is_none());
         }
         let branch = NetworkBranch {
             id: 1,
@@ -129,12 +151,27 @@ mod tests {
             editable: true,
             path: path.to_vec(),
         };
-        let src = format!(
-            "\n      \"branches\": [\n        {{\n          \"route\": {}\n        }}\n      ]",
-            array(&path).unwrap()
-        );
-        assert!(gzip(&src, std::slice::from_ref(&branch)).is_some());
-        assert!(gzip(&src.replacen("34.25", "34.250", 1), &[branch]).is_none());
+        for (compact, profile) in [(false, PRETTY), (true, COMPACT)] {
+            let raw = array(&path, compact).unwrap();
+            let src = format!(r#"{{"value":{{"data":{{"branches":[{{"route":{raw}}}]}}}}}}"#);
+            let branches = std::slice::from_ref(&branch);
+            assert_eq!(gzip(&src, branches).unwrap().0, profile);
+            assert!(gzip(&src.replacen("34.25", "34.250", 1), branches).is_none());
+            assert!(gzip(&src.replace("route", "other"), branches).is_none());
+        }
+    }
+
+    #[test]
+    fn legacy_clients_only_receive_indented_routes() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT, HeaderValue::from_static(LEGACY_OFFER));
+        assert!(accepted(&headers, PRETTY));
+        assert!(!accepted(&headers, COMPACT));
+        headers.insert(header::ACCEPT, HeaderValue::from_static(OFFER));
+        assert!(accepted(&headers, PRETTY));
+        assert!(accepted(&headers, COMPACT));
+        headers.append(header::ACCEPT, HeaderValue::from_static(OFFER));
+        assert!(!accepted(&headers, COMPACT));
     }
 
     #[tokio::test]
@@ -155,6 +192,11 @@ mod tests {
         let entry = Arc::new(
             build_entry(spec.id, spec.name, module, coords, Some(paths), true, None).unwrap(),
         );
+        let profile = if entry.saved_case.base_input.contains('\n') {
+            PRETTY
+        } else {
+            COMPACT
+        };
         let mut state = AppState::load("/definitely/no/tellegen/data".into(), true).unwrap();
         state.cases = Arc::new([(spec.id.into(), entry.clone())].into());
         let app = router(Arc::new(state), None);
@@ -184,7 +226,7 @@ mod tests {
             assert_eq!(res.headers()["vary"], "accept, accept-encoding");
             assert_eq!(
                 res.headers()["content-type"],
-                if compact { PROFILE } else { "application/json" }
+                if compact { profile } else { "application/json" }
             );
             assert_eq!(
                 res.headers().contains_key("content-encoding"),
@@ -226,11 +268,15 @@ mod tests {
                         .iter()
                         .map(|p| serde_json::json!({"x": p[0], "y": p[1]}))
                         .collect();
-                    restored.push_str(
-                        &serde_json::to_string_pretty(&points)
-                            .unwrap()
-                            .replace('\n', "\n          "),
-                    );
+                    if profile == COMPACT {
+                        restored.push_str(&serde_json::to_string(&points).unwrap());
+                    } else {
+                        restored.push_str(
+                            &serde_json::to_string_pretty(&points)
+                                .unwrap()
+                                .replace('\n', "\n          "),
+                        );
+                    }
                 } else {
                     restored.push_str(piece.as_str().unwrap());
                 }

@@ -57,6 +57,7 @@ function server(body: unknown, type = media) {
 
 describe('hosted case paths', () => {
 	const type = 'application/json; profile=tellegen-routes-v1';
+	const compactType = 'application/json; profile=tellegen-routes-v2';
 	const network: Network = {
 		id: 'c1',
 		name: 'Case 1',
@@ -131,10 +132,32 @@ describe('hosted case paths', () => {
 			expect(fetch).toHaveBeenCalledTimes(2);
 			expect(fetch).toHaveBeenCalledWith('/api/cases/c1/case', {
 				signal: undefined,
-				headers: { Accept: type + ', application/json' }
+				headers: { Accept: compactType + ', ' + type + ', application/json' }
 			});
 		} finally {
 			controller.dispose();
+		}
+	});
+
+	it('restores compact routes only for the matching profile and content ID', async () => {
+		const source =
+			begin + JSON.stringify(network.branches[0].path.map(([x, y]) => ({ x, y }))) + end;
+		const client = (profile: string, content: string) =>
+			createApiClient({
+				fetch: async () =>
+					Response.json({ ...wire, id: id(content) }, { headers: { 'Content-Type': profile } })
+			});
+		await expect(
+			client(compactType, source).getCaseModuleJson('c1', undefined, network)
+		).resolves.toBe(source);
+		for (const [profile, content] of [
+			[compactType, text],
+			[type, source],
+			[compactType + '; profile=tellegen-routes-v1', source]
+		]) {
+			await expect(
+				client(profile, content).getCaseModuleJson('c1', undefined, network)
+			).rejects.toThrow();
 		}
 	});
 

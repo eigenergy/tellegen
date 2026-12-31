@@ -1,4 +1,10 @@
-import { compactProfile, expandRoutes, expandSnapshot, routeProfile } from './snapshot.js';
+import {
+	compactProfile,
+	compactRouteProfile,
+	expandRoutes,
+	expandSnapshot,
+	routeProfile
+} from './snapshot.js';
 import { parseApiResult, preloadValidators, validateApiResult } from '@tellegen/engine';
 import type {
 	CaseSummary,
@@ -197,16 +203,24 @@ export function createApiClient(options: TellegenApiClientOptions = {}): Tellege
 				network?.id === caseId &&
 				globalThis.crypto?.subtle &&
 				network.branches.some((b) => b.path.length > 2)
-					? `application/json; ${routeProfile}, application/json`
+					? `application/json; ${compactRouteProfile}, application/json; ${routeProfile}, application/json`
 					: undefined;
 			const res = await checkedFetch(fetchImpl, url, signal, offer);
 			const type = res.headers
 				.get('content-type')
 				?.split(';')
 				.map((s) => s.trim());
-			if (type?.[0].toLowerCase() === 'application/json' && type.includes(routeProfile)) {
-				if (!offer || !network) throw new Error('Unexpected compact server case');
-				return expandRoutes(network, await res.json());
+			if (
+				type?.[0].toLowerCase() === 'application/json' &&
+				(type.includes(routeProfile) || type.includes(compactRouteProfile))
+			) {
+				if (
+					!offer ||
+					!network ||
+					(type.includes(routeProfile) && type.includes(compactRouteProfile))
+				)
+					throw new Error('Unexpected compact server case');
+				return expandRoutes(network, await res.json(), type.includes(compactRouteProfile));
 			}
 			return res.text();
 		},

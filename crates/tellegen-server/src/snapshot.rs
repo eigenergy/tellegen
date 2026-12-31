@@ -6,7 +6,8 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use tellegen::document::content_id;
 
 const COMPACT: &str = "application/json; profile=tellegen-snapshot-v1";
@@ -32,23 +33,32 @@ struct Nested<'a> {
     id: String,
 }
 
-fn nested<'a>(source: &str, target: &'a str, marker: &str) -> Option<Nested<'a>> {
-    let (_, data) = source.split_once("\n    \"data\": ")?;
-    let start = source.len() - data.len();
-    let (body, _) = data.split_once("\n  }")?;
-    if !body.starts_with('{') || !body.ends_with('}') {
+fn nested<'a>(source: &str, target: &'a str) -> Option<Nested<'a>> {
+    #[derive(Deserialize)]
+    struct Parent<'a> {
+        #[serde(borrow, rename = "network", alias = "instance")]
+        child: &'a RawValue,
+    }
+
+    let body = super::module_data::<&RawValue>(source)?.get();
+    if !body.starts_with('{') {
         return None;
     }
-    let (_, mut tail) = target.split_once(marker)?;
-    let head = &target[..target.len() - tail.len()];
-    // Check the original serializations line by line without allocating a
-    // second network or relying on a particular PowerIO version.
+    let child = super::module_data::<Parent>(target)?.child.get();
+    // The client adds two spaces after each newline. In compact IR this is
+    // an exact copy. Check the entire slice before offering either form.
+    let mut rest = child;
     for (i, line) in body.split('\n').enumerate() {
         if i > 0 {
-            tail = tail.strip_prefix("\n  ")?;
+            rest = rest.strip_prefix("\n  ")?;
         }
-        tail = tail.strip_prefix(line)?;
+        rest = rest.strip_prefix(line)?;
     }
+    if !rest.is_empty() {
+        return None;
+    }
+    let start = source.find(body)?;
+    let (head, tail) = target.split_once(child)?;
     Some(Nested {
         start,
         end: start + body.len(),
@@ -60,8 +70,8 @@ fn nested<'a>(source: &str, target: &'a str, marker: &str) -> Option<Nested<'a>>
 
 fn compact(case: &SavedCase) -> Option<Compact<'_>> {
     Some(Compact {
-        input: nested(&case.base_input, &case.input, "\n      \"network\": ")?,
-        solution: nested(&case.input, &case.solution, "\n      \"instance\": ")?,
+        input: nested(&case.base_input, &case.input)?,
+        solution: nested(&case.input, &case.solution)?,
         base_id: content_id(case.base_input.as_bytes()),
         view: &case.view,
         display_solution: &case.display_solution,
@@ -94,20 +104,30 @@ mod tests {
 
     #[test]
     fn snapshot_nesting_requires_every_original_byte() {
-        let src =
-            "préface\n    \"data\": {\n      \"名字\": \"ø\",\n      \"n\": -0.0\n    }\n  }\n}";
-        let dst="χ\n      \"network\": {\n        \"名字\": \"ø\",\n        \"n\": -0.0\n      },\n      \"n\": 42";
-        let marker = "\n      \"network\": ";
-        let delta = nested(src, dst, marker).unwrap();
-        let body = src[delta.start..delta.end].replace('\n', "\n  ");
-        assert_eq!(format!("{}{}{}", delta.head, body, delta.tail), dst);
-        for changed in [
-            dst.replace("-0.0", "0.0"),
-            dst.replace("名字", "name"),
-            dst.replace("\n ", "\n"),
-        ] {
-            assert!(nested(src, &changed, marker).is_none());
+        for indent in [false, true] {
+            let encode = |v: serde_json::Value| {
+                if indent {
+                    serde_json::to_string_pretty(&v).unwrap()
+                } else {
+                    v.to_string()
+                }
+            };
+            let data = serde_json::json!({"名字": "ø } ]", "n": -0.0, "nested": [{"data": 1}]});
+            let src = encode(serde_json::json!({"préface":"χ", "value":{"data":data}}));
+            for field in ["network", "instance"] {
+                let dst = encode(serde_json::json!({"value":{"data":{(field):data,"n":42}}}));
+                let delta = nested(&src, &dst).unwrap();
+                let body = src[delta.start..delta.end].replace('\n', "\n  ");
+                assert_eq!(format!("{}{}{}", delta.head, body, delta.tail), dst);
+                for changed in [
+                    dst.replace("-0.0", "0.0"),
+                    dst.replace("名字", "name"),
+                    dst.replace("-0.0", " -0.0"),
+                ] {
+                    assert!(nested(&src, &changed).is_none());
+                }
+                assert!(nested(&src.replace("data", "other"), &dst).is_none());
+            }
         }
-        assert!(nested(&src.replace("data", "other"), dst, marker).is_none());
     }
 }
