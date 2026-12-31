@@ -1,5 +1,13 @@
 # @tellegen/svelte
 
+## 0.12.6
+
+### Patch Changes
+
+- [#786](https://github.com/eigenergy/tellegen/pull/786) [`7079f13`](https://github.com/eigenergy/tellegen/commit/7079f133734a809f51b68261311215d9fcf9d40a) Thanks [@samtalki](https://github.com/samtalki)! - Restore hosted case routes from compact PowerIO JSON while retaining byte-for-byte checks for older indented modules.
+
+- [#789](https://github.com/eigenergy/tellegen/pull/789) [`d7bd682`](https://github.com/eigenergy/tellegen/commit/d7bd682aeaad9c265413b87c0a79ca83da01db89) Thanks [@samtalki](https://github.com/samtalki)! - Learn more notes work with assistive technology. Each symbol button is named from its meaning and unit, which a screen reader now reads in place of an empty name, and a symbol list's text is read once. Each equation takes keyboard focus as a group named "Equation 1", "Equation 2" and so on, so a wide one can be scrolled from the keyboard, and shows the focus ring.
+
 ## 0.12.5
 
 ### Patch Changes
