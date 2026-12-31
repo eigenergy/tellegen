@@ -365,7 +365,7 @@ struct CaseEntry {
     name: String,
     network: BalancedNetwork,
     module: ModulePayload,
-    routes_gzip: Option<axum::body::Bytes>,
+    routes_gzip: Option<(&'static str, axum::body::Bytes)>,
     /// The declared problem supplied to Tellegen. Dense solver workspaces stay
     /// behind the engine boundary.
     dc_instance: Arc<DcOpfInstance>,
@@ -1088,7 +1088,7 @@ async fn case_module_json(
     };
     Ok(if accepts_gzip(&headers) {
         let (kind, body) = match routes_gzip {
-            Some(compact) if routes::accepted(&headers) => (routes::PROFILE, compact),
+            Some((profile, compact)) if routes::accepted(&headers, profile) => (profile, compact),
             _ => (json, module.gzip),
         };
         (
@@ -1958,6 +1958,20 @@ fn retain_geometry(
     });
 }
 
+/// Borrow the serialized payload without rounding numbers, reordering keys
+/// or depending on the whitespace used by a particular PowerIO writer.
+fn module_data<'a, T: Deserialize<'a>>(text: &'a str) -> Option<T> {
+    #[derive(Deserialize)]
+    struct Module<T> {
+        value: Value<T>,
+    }
+    #[derive(Deserialize)]
+    struct Value<T> {
+        data: T,
+    }
+    Some(serde_json::from_str::<Module<T>>(text).ok()?.value.data)
+}
+
 fn build_entry(
     id: &str,
     name: &str,
@@ -2012,7 +2026,7 @@ fn build_entry(
         DisplayJson::new(&network_output(&view, &network).map_err(|e| e.to_string())?)?;
     let module = ModulePayload::new(module_json)?;
     let routes_gzip = routes::gzip(&saved_case.base_input, &view.branches)
-        .filter(|body| body.len() < module.gzip.len());
+        .filter(|(_, body)| body.len() < module.gzip.len());
     Ok(CaseEntry {
         id: id.into(),
         name: name.into(),
