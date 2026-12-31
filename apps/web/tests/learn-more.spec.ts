@@ -80,9 +80,20 @@ test('the Learn more control follows the calculation on the main page', async ({
 	expect(await learn.locator('[data-sym="lambda"][data-active]').count()).toBeGreaterThan(2);
 	await page.keyboard.press('Escape');
 	await expect(tooltip).toHaveCount(0);
-	// The keyboard reaches the same symbols through the list.
-	await learn.locator('.terms [data-sym="d"]').focus();
+	// The keyboard reaches the same symbols through the list. Each is named by its meaning,
+	// since the typeset symbol inside the button does not name it.
+	const demand = learn
+		.locator('.terms')
+		.getByRole('button', { name: 'Demand at bus i, MW', exact: true });
+	await demand.focus();
 	await expect(equations.locator('[data-sym="d"][data-active]').first()).toBeVisible();
+	await expect(
+		learn.getByRole('button', { name: 'Price at bus i, $/MWh', exact: true }).first()
+	).toBeVisible();
+	// A wide equation scrolls inside its box, so the keyboard can focus it.
+	const first = learn.getByRole('group', { name: 'Equation 1', exact: true });
+	await first.focus();
+	await expect(first).toBeFocused();
 
 	// The equations arrive as HTML, and their fonts from this site.
 	expect(

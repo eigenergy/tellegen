@@ -1,13 +1,22 @@
 <script lang="ts">
 	// KaTeX's stylesheet and fonts, bundled with the page: nothing loads from elsewhere.
 	import 'katex/dist/katex.min.css';
-	import { noteTerms, proseParts } from '../../learn/note.js';
+	import { noteTerms, proseParts, termLabel } from '../../learn/note.js';
 	import type { LearnNote } from '../../learn/types.js';
 
 	let { note }: { note: LearnNote } = $props();
 
 	const terms = $derived(noteTerms(note));
-	const popoverId = $props.id();
+	const label = (id: string) => {
+		const found = terms.get(id);
+		return found ? termLabel(found) : id;
+	};
+	/** The number of the first equation in each section: equations count through the note. */
+	const firstEquation = $derived(
+		note.sections.map((_, i) =>
+			note.sections.slice(0, i).reduce((count, section) => count + section.equations.length, 1)
+		)
+	);
 	// The HTML below is KaTeX output made at build time from the note's own TeX
 	// (`typesetMath` in learn-math.ts), never text a viewer supplies.
 
@@ -94,8 +103,11 @@
 		<ul>
 			{#each list as item (item.id)}
 				<li>
-					<button type="button" class="symbol" data-sym={item.id}>{@render inline(item.id)}</button>
-					<span class="meaning">
+					<!-- The button's name says what the row says, so the text beside it is read once. -->
+					<button type="button" class="symbol" data-sym={item.id} aria-label={termLabel(item)}>
+						{@render inline(item.id)}
+					</button>
+					<span class="meaning" aria-hidden="true">
 						{item.meaning}{#if item.unit}<span class="unit">{item.unit}</span>{/if}
 					</span>
 				</li>
@@ -121,25 +133,32 @@
 	<h2>{note.title}</h2>
 	<p class="summary">{note.summary}</p>
 
-	{#each note.sections as section, n (section.heading)}
+	{#each note.sections as section, sectionIndex (section.heading)}
 		<section>
-			<h3><span class="number" aria-hidden="true">{n + 1}</span>{section.heading}</h3>
+			<h3><span class="number" aria-hidden="true">{sectionIndex + 1}</span>{section.heading}</h3>
 			<p>
 				{#each proseParts(section.text) as part, i (i)}
 					{#if part.kind === 'text'}{part.text}{:else}<button
 							type="button"
 							class="ref"
 							data-sym={part.id}
-							aria-describedby={popover?.id === part.id ? popoverId : undefined}
+							aria-label={label(part.id)}
 						>
 							{@render inline(part.id)}
 						</button>{/if}
 				{/each}
 			</p>
-			{#each section.equations as tex, k (tex)}
-				<div class="equation">
+			{#each section.equations as tex, index (tex)}
+				<!-- A wide equation scrolls, so the keyboard must be able to reach it. -->
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<div
+					class="equation"
+					role="group"
+					tabindex="0"
+					aria-label={`Equation ${firstEquation[sectionIndex] + index}`}
+				>
 					<div class="math">{@html note.math.display[tex] ?? ''}</div>
-					<span class="tag" aria-label="Equation {n + 1}.{k + 1}">({n + 1}.{k + 1})</span>
+					<span class="tag" aria-hidden="true">({firstEquation[sectionIndex] + index})</span>
 				</div>
 			{/each}
 		</section>
@@ -151,7 +170,6 @@
 	{#if popover && term && position}
 		<div
 			class="popover glass"
-			id={popoverId}
 			role="tooltip"
 			style:top="{position.top}px"
 			style:left="{position.left}px"
@@ -209,15 +227,15 @@
 	}
 	.equation {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
+		/* The math column grows to its width, so a wide equation scrolls the whole
+		   box, number included; the box is what the keyboard focuses and scrolls. */
+		grid-template-columns: 1fr auto;
 		align-items: center;
 		gap: var(--space-lg);
 		margin-top: var(--space-lg);
 		padding: var(--space-md) var(--space-lg);
 		border-radius: var(--radius-panel);
 		background: var(--raised);
-	}
-	.math {
 		/* A wide equation scrolls inside its own box, never the panel. */
 		overflow-x: auto;
 		overflow-y: hidden;
@@ -228,6 +246,10 @@
 		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums lining-nums;
 		white-space: nowrap;
+	}
+	.equation:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 	.equation :global(.katex-display) {
 		margin: 0;
