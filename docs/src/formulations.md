@@ -1180,8 +1180,13 @@ app shows the phase, iteration, infeasibility and elapsed solver time.
 This clock starts at the nonlinear solve and includes recovery attempts.
 The chart plots up to 96 recent reports at their actual iteration numbers.
 Its lower edge marks the solver's constraint tolerance, 1e-8 for Standard
-or 1e-10 for Tight. Recovery and restoration reset the line. These samples
-stay separate from the accepted result and its Details.
+or 1e-10 for Tight. During feasibility restoration the solver works on a
+different problem. A dashed marker and a label show where each phase starts.
+The chart keeps earlier reports in the window and starts a separate line for
+each phase. If the iteration counter repeats or restarts, the horizontal axis
+shows report order. Missing or invalid residuals leave gaps. A new recovery
+attempt starts a fresh window. Live reports stay separate from the accepted
+result and its Details.
 
 **Stop** terminates the worker immediately. The last reported
 iteration can be newer than the checkpoint. In that case the app shows

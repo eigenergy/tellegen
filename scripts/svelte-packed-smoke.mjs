@@ -236,6 +236,8 @@ export default defineConfig({
   import type { ComponentProps } from "svelte";
   import {
     CaseFileMenu,
+    IterationChart,
+    type IterationSample,
     MenuBar,
     type MenuEntry,
     type MenuSpec,
@@ -254,11 +256,15 @@ export default defineConfig({
   import {
     FormulationSelector,
     LearnNoteView,
+    appendIteration,
+    IterationChart as ComponentChart,
     MenuBar as ComponentMenuBar,
     type MenuEntry as ComponentEntry,
     type MenuSpec as ComponentMenu
   } from "@tellegen/svelte/components";
 
+  const samples: IterationSample[] = appendIteration([{ iter: 0, inf_pr: 1 }],
+    { iter: 1, inf_pr: 0.1, phase: "Restoration" });
   const row: MenuEntry = { label: "Open", run: () => {} };
   const entries: ComponentEntry[] = [row];
   const menu: MenuSpec = { id: "file", label: "File", items: entries };
@@ -285,6 +291,8 @@ export default defineConfig({
 
 <MenuBar {menus} />
 <ComponentMenuBar {menus} />
+<IterationChart iterations={samples} constraintTolerance={1e-8} />
+<ComponentChart iterations={samples} />
 <TellegenViewer
   {...mapProps}
   caseFiles={false}

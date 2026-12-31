@@ -20,6 +20,8 @@ export type {
 	LogToast
 } from './log.svelte.js';
 export { default as LoadServiceDiagnosis } from './components/LoadServiceDiagnosis.svelte';
+export { default as IterationChart } from './components/IterationChart.svelte';
+export { appendIteration, iterationSample, type IterationSample } from './iteration-trace.js';
 export { default as ModelDetails } from './components/ModelDetails.svelte';
 export { default as PanelFrame } from './components/PanelFrame.svelte';
 export { default as BusColorLegend } from './components/BusColorLegend.svelte';

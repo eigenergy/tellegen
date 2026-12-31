@@ -1,70 +1,68 @@
 <script lang="ts">
-	import type { SolveIteration } from '../api.js';
+	import { iterationPlot, plotBounds, type IterationSample } from '../iteration-trace.js';
 
 	let {
 		iterations,
-		constraintTolerance
+		constraintTolerance,
+		metric = 'inf_pr'
 	}: {
-		iterations: readonly Pick<SolveIteration, 'iter' | 'inf_pr'>[];
+		iterations: readonly IterationSample[];
 		constraintTolerance?: number;
+		metric?: 'inf_pr' | 'inf_du';
 	} = $props();
 
-	const live = $derived(constraintTolerance !== undefined);
-	const first = $derived(live ? (iterations[0]?.iter ?? 0) : 1);
-	const last = $derived(live ? (iterations.at(-1)?.iter ?? 0) : iterations.length);
-
-	/** Drawn at its own aspect ratio, so the text keeps its shape at any panel width. */
+	const { live, first, last, ordered, top, floor, segments, phases } = $derived(
+		iterationPlot(iterations, constraintTolerance, metric)
+	);
+	const axis = $derived(ordered ? 'iteration' : 'report');
+	const quantity = $derived(
+		metric === 'inf_du' ? 'Dual infeasibility' : live ? 'Infeasibility' : 'Error'
+	);
+	const marked = $derived(phases.length > 1 || phases[0]?.name !== 'Regular');
+	const description = $derived(
+		live
+			? `Live ${quantity.toLowerCase()} from ${axis} ${first} to ${last}, ${metric === 'inf_pr' ? 'solver tolerance' : 'floor'} ${floor.toExponential()}`
+			: `${quantity} by ${axis}, ${iterations.length} ${axis}s`
+	);
 	const W = 300;
 	const H = 104;
-	const T = 20;
-	const R = 8;
-	const B = 22;
-	const L = 46;
-	const PLOT_W = W - L - R;
-	const PLOT_H = H - T - B;
-	// Starting violations can exceed one. Round the live scale up to a decade.
-	const top = $derived(
-		live ? Math.ceil(Math.log10(Math.max(1, ...iterations.map((it) => it.inf_pr)))) : 0
-	);
-	const bottom = $derived(constraintTolerance ? Math.log10(constraintTolerance) : -9);
-
-	const points = $derived.by(() => {
-		if (iterations.length < 2 || last <= first) return '';
-		const span = top - bottom;
-		return iterations
-			.map((it, k) => {
-				const v = Number(it.inf_pr);
-				const logv = Number.isFinite(v) && v > 0 ? Math.log10(v) : bottom;
-				const clamped = Math.min(top, Math.max(bottom, logv));
-				// Throttled reports can skip steps. Keep the solver's horizontal scale.
-				const offset = live ? it.iter - first : k;
-				const x = (L + (offset / (last - first)) * PLOT_W).toFixed(1);
-				const y = (T + ((top - clamped) / span) * PLOT_H).toFixed(1);
-				return `${x},${y}`;
-			})
-			.join(' ');
-	});
+	const { left: L, right: R, top: T, bottom: B } = plotBounds;
 </script>
 
-{#if points}
+{#if iterations.length >= 2 && segments.length}
 	<svg
 		viewBox="0 0 {W} {H}"
 		role="img"
-		aria-label={constraintTolerance
-			? `Live infeasibility from iteration ${first} to ${last}, solver tolerance ${constraintTolerance.toExponential()}`
-			: `Error by iteration, ${iterations.length} iterations`}
+		aria-label={description +
+			(marked ? ', ' + phases.map((p) => `${p.name} at ${axis} ${p.at}`).join(', ') : '')}
 	>
-		<text class="label" x={L} y="11">{live ? 'Infeasibility by iteration' : 'Error by iteration'}</text>
-		<line class="axis" x1={L} y1={T} x2={L} y2={H - B} />
-		<line class="axis" x1={L} y1={H - B} x2={W - R} y2={H - B} />
+		<text class="label" x={L} y="11">{quantity} by {axis}</text>
+		<line class="axis" x1={L} y1={T} x2={L} y2={B} />
+		<line class="axis" x1={L} y1={B} x2={R} y2={B} />
 		<text class="label" x={L - 5} y={T + 4} text-anchor="end">{top ? `1e${top}` : '1'}</text>
-		<text class="label" x={L - 5} y={H - B + 4} text-anchor="end">
-			{constraintTolerance?.toExponential() ?? '10⁻⁹'}
+		<text class="label" x={L - 5} y={B + 4} text-anchor="end">
+			{live ? floor.toExponential() : '10⁻⁹'}
 		</text>
 		<text class="label" x={L} y={H - 6} text-anchor="middle">{first}</text>
-		<text class="label" x={W - R} y={H - 6} text-anchor="end">{last}</text>
-		<polyline class={{ live }} {points} pathLength="1" />
+		<text class="label" x={R} y={H - 6} text-anchor="end">{last}</text>
+		{#each phases.slice(1) as phase}
+			<line class="transition" x1={phase.x} x2={phase.x} y1={T} y2={B}>
+				<title>{phase.name} at {axis} {phase.at}</title>
+			</line>
+		{/each}
+		{#each segments as segment}
+			{#if segment.points.length === 1}
+				<circle cx={segment.x} cy={segment.y} r="2.3" />
+			{:else}
+				<polyline class={{ live }} points={segment.points.join(' ')} pathLength="1" />
+			{/if}
+		{/each}
 	</svg>
+	{#if marked}
+		<div class="phases" aria-hidden="true">
+			{phases.map((p) => `${p.at} · ${p.name}`).join(' → ')}
+		</div>
+	{/if}
 {/if}
 
 <style>
@@ -73,6 +71,22 @@
 		width: 100%;
 		height: auto;
 		margin-bottom: var(--space-xs);
+	}
+
+	.transition {
+		stroke: var(--text-secondary);
+		stroke-dasharray: 3 2;
+	}
+
+	circle {
+		fill: var(--accent);
+	}
+
+	.phases {
+		color: var(--text-secondary);
+		font-size: var(--fs-micro);
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
 	}
 
 	.axis {

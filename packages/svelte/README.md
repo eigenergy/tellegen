@@ -107,6 +107,44 @@ instances retain their objective and constraints, and refuse unsupported edits.
 Geographic sidecars and layout downloads remain available.
 Without the optional worker, imported AC OPF instances open for inspection only.
 
+## Iteration history
+
+To show live progress in a custom solve panel, pass the case's
+`acOpfProgress` as `progress`. Both package entry points export the chart.
+
+```svelte
+<script lang="ts">
+	import { IterationChart, type IterationSample } from '@tellegen/svelte/components';
+	import '@tellegen/svelte/styles.css';
+
+	let { progress }: {
+		progress: { samples: readonly IterationSample[]; constraintTolerance: number } | null;
+	} = $props();
+</script>
+
+{#if progress}
+	<IterationChart iterations={progress.samples} constraintTolerance={progress.constraintTolerance} />
+{/if}
+```
+
+For a host that receives balanced or multiconductor OPF events directly,
+call `iterationSample(event)` when `event.event === 'iteration'`. For example,
+`study.samples.map(iterationSample)` adapts a multiconductor OPF history.
+
+For another formulation, start each attempt with an empty array and call
+`samples = appendIteration(samples, { iter, inf_pr, phase })` on each report.
+The helper returns a new array with the latest 96 reports by default. Its
+third argument sets the capacity. A change in the optional phase name breaks
+the line and labels the new phase. Repeated or decreasing iteration numbers
+switch the axis to report order. Use `metric="inf_du"` for dual residuals and
+supply a floor appropriate to that metric. Without a tolerance the plot
+uses a floor of 1e-9. Negative or nonfinite residuals leave gaps.
+
+AC OPF samples also carry `objective`, `barrier` and `elapsed_s`. Values during
+restoration describe the restoration problem. The controller clears live
+samples when the attempt ends. To plot an accepted iteration array, pass it
+directly as `iterations` without a tolerance.
+
 ## Embedded calculation controls
 
 `CalculationSettings` from `@tellegen/svelte/components` renders the same controls

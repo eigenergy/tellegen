@@ -1,11 +1,6 @@
 import { solveAcOpfModuleControlled, type ResolvedSettings, type StoppedSolve } from '@tellegen/engine';
-import type { SolveIteration } from '../api.js';
+import { appendIteration, iterationSample, type IterationSample } from '../iteration-trace.js';
 import type { SolvableCase } from '../state.svelte.js';
-
-// The worker reports up to ten times a second. Keep a short rolling window
-// even for a run with no time limit.
-const MAX_SAMPLES = 96;
-type Sample = Pick<SolveIteration, 'iter' | 'inf_pr'>;
 
 /** Live samples stay separate from the complete record of the displayed solution. */
 export interface AcOpfProgress {
@@ -13,7 +8,7 @@ export interface AcOpfProgress {
 	iteration: number;
 	elapsed: number;
 	primal: number;
-	samples: readonly Sample[];
+	samples: readonly IterationSample[];
 	constraintTolerance: number;
 }
 
@@ -37,7 +32,7 @@ export async function solveAcCasePoint(
 	let checkpoint: StoppedSolve | undefined;
 	let running = true;
 	let phase = 'Solving';
-	let samples: Sample[] = [];
+	let samples: IterationSample[] = [];
 	// POUNCE's constraint tolerance, separate from the final power balance check.
 	const constraintTolerance = settings.effective.accuracy === 'tight' ? 1e-10 : 1e-8;
 	try {
@@ -60,13 +55,8 @@ export async function solveAcCasePoint(
 								c.acOpfProgress = { ...c.acOpfProgress, phase, samples, primal: Number.NaN };
 							}
 						} else {
-							// Restoration solves a different problem. Start a fresh line when
-							// regular iterations resume, or after a gap in the reported values.
 							const primal = event.primal_infeasibility;
-							samples =
-								!event.restoration && Number.isFinite(primal) && primal >= 0
-									? [...samples.slice(1 - MAX_SAMPLES), { iter: event.iteration, inf_pr: primal }]
-									: [];
+							samples = appendIteration(samples, iterationSample(event));
 							c.acOpfProgress = {
 								phase: event.restoration ? 'Recovering feasibility' : phase,
 								iteration: event.iteration,

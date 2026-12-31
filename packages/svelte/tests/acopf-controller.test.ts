@@ -201,10 +201,14 @@ describe('AC OPF progress, stops and soft limits', () => {
 			expect(c.acOpfProgress?.constraintTolerance).toBe(1e-10);
 			expect(c.iterations).toBe(accepted);
 			step(152, true);
-			expect(c.acOpfProgress?.samples).toEqual([]);
+			expect(c.acOpfProgress?.samples.slice(-2)).toMatchObject([
+				{ iter: 150, phase: 'Regular' },
+				{ iter: 152, phase: 'Restoration', objective: 9, inf_du: 1, barrier: 0.01, elapsed_s: 15.2 }
+			]);
+			expect(c.acOpfProgress?.phase).toBe('Recovering feasibility');
 			step(154);
 			step(156, false, Number.NaN);
-			expect(c.acOpfProgress?.samples).toEqual([]);
+			expect(c.acOpfProgress?.samples.slice(-3).map(s => s.iter)).toEqual([152, 154, 156]);
 			step(159);
 			report({ event: 'phase', label: 'recovery attempt 1' });
 			expect(c.acOpfProgress?.samples).toEqual([]);
