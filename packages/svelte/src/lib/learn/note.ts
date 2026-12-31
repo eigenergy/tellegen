@@ -3,6 +3,7 @@ import type {
 	LearnNoteSource,
 	LearnSensitivity,
 	LearnSymbol,
+	LearnTerm,
 	RenderedMath
 } from './types.js';
 
@@ -83,6 +84,16 @@ export const withMath = (source: LearnNoteSource, math: RenderedMath): LearnNote
 	...source,
 	math
 });
+
+/** A symbol or sensitivity of a note with its typeset HTML, meaning and unit, as the
+ * note's own popover shows it. Null when the note defines no term with this id. */
+export function noteTerm(note: LearnNote, id: string): LearnTerm | null {
+	const term = noteTerms(note).get(id);
+	if (!term) return null;
+	const found: LearnTerm = { id, html: note.math.inline[term.tex] ?? '', meaning: term.meaning };
+	if (term.unit) found.unit = term.unit;
+	return found;
+}
 
 /** The note to show: the one the page names, when there is one, otherwise the one
  * for the calculation on screen. Null when neither has a note. */

@@ -25,6 +25,22 @@ calculation, pass the host's entries as `notes` to `LearnMore` and use
 for an example with equations and units, and
 [Notes in an app](#notes-in-an-app) to typeset your own.
 
+To open a note from a control of your own, call `show` with its ID. The
+panel opens on that note, even with no grid open, and focus moves to the
+panel's title. The note stays in the panel until the panel closes; then the
+panel shows the `note` the page selects, or the calculation's. Nothing opens
+for an ID the page has no note for.
+
+```svelte
+<script lang="ts">
+	import { getLearnMore } from '@tellegen/svelte';
+
+	const learn = getLearnMore();
+</script>
+
+<button type="button" onclick={() => learn.show('synth')}>How the grid is made</button>
+```
+
 ## Write a note
 
 Use `LearnNoteSource` as the default export of `<dir>/sources/<id>.ts`.
@@ -100,6 +116,13 @@ a popover or page of your own, render `LearnNoteView` from
 needs no panel and imports KaTeX's stylesheet itself. Place it inside the
 provider's `.tellegen` element, where the type and colour tokens apply.
 Its symbols respond to focus, taps and the pointer as they do in the panel.
+
+To show one symbol elsewhere, such as in a field's help, call
+`noteTerm(note, id)` from `@tellegen/svelte` with a loaded note. It returns
+what the note's popover shows: `html`, the typeset symbol, with its `meaning`
+and `unit`, or null when the note defines no such symbol or sensitivity.
+Render `html` with `{@html}`; it is KaTeX output from the note's typeset
+math.
 
 The stylesheet loads KaTeX's fonts. Vite inlines small files as `data:`
 URLs, and a content security policy with `font-src 'self'` blocks those.
