@@ -3,6 +3,7 @@ import type { Network } from '@tellegen/engine';
 // Only request compact variants when we can verify the exact hosted module.
 export const compactProfile = 'profile=tellegen-snapshot-v1';
 export const routeProfile = 'profile=tellegen-routes-v1';
+export const compactRouteProfile = 'profile=tellegen-routes-v2';
 
 // Same bound as a portable study. The wire format has exactly two operations,
 // never recursive references or server-controlled allocation sizes.
@@ -26,7 +27,7 @@ async function verify(bytes: Uint8Array<ArrayBuffer>, id: unknown) {
 
 // Alternate untouched source text with indices into the displayed branch paths.
 // Each path can be referenced once. The server leaves noncanonical text literal.
-export async function expandRoutes(network: Network, wire: unknown) {
+export async function expandRoutes(network: Network, wire: unknown, compact: boolean) {
 	if (!wire || typeof wire !== 'object') throw malformed();
 	const { id, pieces } = wire as Record<string, unknown>;
 	const branches = network.branches;
@@ -49,13 +50,13 @@ export async function expandRoutes(network: Network, wire: unknown) {
 			throw malformed();
 		previous = piece;
 		const path = branches[piece].path;
-		// Each point in the indented array occupies at least 64 ASCII bytes.
-		if (path.length < 3 || path.length * 64 > remaining) throw malformed();
-		const text = JSON.stringify(
-			path.map(([x, y]) => ({ x, y })),
-			null,
-			2
-		).replaceAll('\n', '\n          ');
+		// Check a lower bound before allocating the array. Even {"x":0,"y":0}
+		// plus a separator takes 14 bytes in compact JSON.
+		if (path.length < 3 || path.length * (compact ? 14 : 64) > remaining) throw malformed();
+		const points = path.map(([x, y]) => ({ x, y }));
+		const text = compact
+			? JSON.stringify(points)
+			: JSON.stringify(points, null, 2).replaceAll('\n', '\n          ');
 		remaining -= text.length;
 		if (remaining < 0) throw malformed();
 		return text;
