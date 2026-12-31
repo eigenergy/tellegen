@@ -37,6 +37,11 @@ export function noteTerms(note: LearnNoteSource): Map<string, LearnSymbol | Lear
 	);
 }
 
+/** A symbol's or sensitivity's name for assistive technology: its meaning, then its unit.
+ * The typeset symbol inside a button is MathML, which does not name the button. */
+export const termLabel = (term: LearnSymbol | LearnSensitivity): string =>
+	term.unit ? `${term.meaning}, ${term.unit}` : term.meaning;
+
 /** The TeX a note typesets: its equations in display style, and each symbol and
  * sensitivity inline. */
 export function noteTex(note: LearnNoteSource): { display: string[]; inline: string[] } {
