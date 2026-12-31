@@ -80,15 +80,15 @@ test('the Learn more control follows the calculation on the main page', async ({
 	expect(await learn.locator('[data-sym="lambda"][data-active]').count()).toBeGreaterThan(2);
 	await page.keyboard.press('Escape');
 	await expect(tooltip).toHaveCount(0);
-	// The keyboard reaches the same symbols through the list. Each is named by its meaning,
-	// since the typeset symbol inside the button does not name it.
+	// The keyboard reaches the same symbols through the list. Each is named by the symbol it
+	// shows, then its meaning, since the typeset symbol inside the button does not name it.
 	const demand = learn
 		.locator('.terms')
-		.getByRole('button', { name: 'Demand at bus i, MW', exact: true });
+		.getByRole('button', { name: 'di: Demand at bus i, MW', exact: true });
 	await demand.focus();
 	await expect(equations.locator('[data-sym="d"][data-active]').first()).toBeVisible();
 	await expect(
-		learn.getByRole('button', { name: 'Price at bus i, $/MWh', exact: true }).first()
+		learn.getByRole('button', { name: 'λi: Price at bus i, $/MWh', exact: true }).first()
 	).toBeVisible();
 	// A wide equation scrolls inside its box, so the keyboard can focus it.
 	const first = learn.getByRole('group', { name: 'Equation 1', exact: true });
