@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	equationSymbols,
 	noteProblems,
+	noteTerm,
 	noteTex,
 	pickNote,
 	proseParts
@@ -113,6 +114,26 @@ describe.each(LEARN_NOTES.map((entry) => [entry.id, entry] as const))(
 		});
 	}
 );
+
+describe('looking up a term', () => {
+	it("gives a symbol's typeset HTML, meaning and unit, as the popover shows them", () => {
+		const lambda = dcopf.symbols.find((term) => term.id === 'lambda')!;
+		expect(noteTerm(dcopf, 'lambda')).toEqual({
+			id: 'lambda',
+			html: dcopf.math.inline[lambda.tex],
+			meaning: 'Price at bus i',
+			unit: '$/MWh'
+		});
+		expect(noteTerm(dcopf, 'lambda')?.html).toContain('katex');
+	});
+	it('finds sensitivities too, and leaves out the unit a term has none of', () => {
+		expect(noteTerm(dcopf, 'dlambda-dd')).toMatchObject({ unit: '$/MWh per MW' });
+		expect(noteTerm(dcopf, 'A')).not.toHaveProperty('unit');
+	});
+	it('gives nothing for an id the note does not define', () => {
+		expect(noteTerm(dcopf, 'missing')).toBeNull();
+	});
+});
 
 describe('the DC OPF note', () => {
 	it('names the sensitivities the readout shows', () => {

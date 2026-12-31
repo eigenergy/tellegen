@@ -75,6 +75,7 @@ export { LEARN_NOTES } from './learn/notes.js';
 export {
 	equationSymbols,
 	noteProblems,
+	noteTerm,
 	noteTex,
 	pickNote,
 	proseParts,
@@ -88,6 +89,7 @@ export type {
 	LearnSection,
 	LearnSensitivity,
 	LearnSymbol,
+	LearnTerm,
 	RenderedMath
 } from './learn/types.js';
 export { default as TellegenProvider } from './TellegenProvider.svelte';

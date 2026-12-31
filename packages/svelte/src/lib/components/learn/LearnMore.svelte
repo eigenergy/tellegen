@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { onDestroy, type Component } from 'svelte';
+	import { onDestroy, tick, untrack, type Component } from 'svelte';
 	import { getAppState, getController } from '../../context.svelte.js';
 	import { getCommandRegistry } from '../../commands.svelte.js';
-	import { getPanelLayout } from '../../panels.svelte.js';
-	import { getLearnMore } from '../../learn/state.svelte.js';
+	import { focusFirst, getPanelLayout } from '../../panels.svelte.js';
+	import { answerShow, getLearnMore } from '../../learn/state.svelte.js';
 	import { LEARN_NOTES } from '../../learn/notes.js';
 	import type { LearnNote, LearnNoteEntry } from '../../learn/types.js';
 	import PanelFrame from '../PanelFrame.svelte';
@@ -34,10 +34,28 @@
 	onDestroy(() => {
 		learn.notes = [];
 		learn.pinned = null;
+		learn.showing = null;
+		learn.asked = false;
 		learn.open = false;
 	});
 
 	const id = $derived(learn.noteFor(ctrl.displayCase?.formulation));
+
+	// `show` opens the panel once it has registered, then moves focus to the panel's
+	// title, or to its dock or sheet where the title takes no focus.
+	$effect(() => {
+		if (!answerShow(learn, layout, id)) return;
+		untrack(() => {
+			if (app.zen) app.zen = false;
+		});
+		void tick().then(() => {
+			const panel = document.querySelector<HTMLElement>('[data-panel="learn-more"]');
+			focusFirst([
+				panel?.querySelector<HTMLElement>('.title'),
+				panel?.closest<HTMLElement>('[data-panel-dock], [data-panel-drawer]')
+			]);
+		});
+	});
 
 	onDestroy(
 		commands.registerSource(() =>
