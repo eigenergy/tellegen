@@ -38,10 +38,45 @@ export function noteTerms(note: LearnNoteSource): Map<string, LearnSymbol | Lear
 	);
 }
 
-/** A symbol's or sensitivity's name for assistive technology: its meaning, then its unit.
- * The typeset symbol inside a button is MathML, which does not name the button. */
-export const termLabel = (term: LearnSymbol | LearnSensitivity): string =>
-	term.unit ? `${term.meaning}, ${term.unit}` : term.meaning;
+const MATHML = /<span class="katex-mathml">[\s\S]*?<\/math><\/span>/g;
+const ENTITY = /&(?:#x([\da-f]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));/gi;
+const NAMED: Record<string, string> = {
+	amp: '&',
+	lt: '<',
+	gt: '>',
+	quot: '"',
+	apos: "'",
+	nbsp: '\u00a0'
+};
+
+/** The text a typeset symbol shows on screen, read from its KaTeX HTML: the visible
+ * part, without the MathML, which is hidden on screen. A zero-width space becomes a
+ * space, as it divides words in the visible text. */
+export function symbolText(html: string): string {
+	return html
+		.replace(MATHML, '')
+		.replace(/<[^>]*>/g, '')
+		.replace(ENTITY, (_, hex?: string, decimal?: string, name?: string) =>
+			hex
+				? String.fromCodePoint(parseInt(hex, 16))
+				: decimal
+					? String.fromCodePoint(Number(decimal))
+					: NAMED[name!.toLowerCase()]
+		)
+		.replace(/[\s\u200b-\u200d\u2060\ufeff]+/g, ' ')
+		.trim();
+}
+
+/** A symbol's or sensitivity's name for assistive technology: the symbol as it shows on
+ * screen, then its meaning and unit, as in "Ec: Yearly electricity demand of country c,
+ * TWh". The MathML inside a button does not name it, and a name that starts with the
+ * visible text lets speech input name the button by what it shows. `html` is the
+ * symbol's typeset HTML. */
+export function termLabel(term: LearnSymbol | LearnSensitivity, html: string): string {
+	const meaning = term.unit ? `${term.meaning}, ${term.unit}` : term.meaning;
+	const symbol = symbolText(html);
+	return symbol ? `${symbol}: ${meaning}` : meaning;
+}
 
 /** The TeX a note typesets: its equations in display style, and each symbol and
  * sensitivity inline. */

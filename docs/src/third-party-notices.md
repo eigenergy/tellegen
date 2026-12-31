@@ -22,7 +22,7 @@ runtime dependencies include `powerio`, `clarabel`, `faer`, `num-complex`,
 
 The web app dependencies are resolved by npm. Direct dependencies include
 SvelteKit, Svelte, Vite, TypeScript, deck.gl, MapLibre GL JS, Prettier,
-`@fontsource-variable/ibm-plex-sans`, `@fontsource/ibm-plex-sans-condensed`, and
+`@fontsource-variable/archivo` (the Archivo typeface, SIL Open Font License 1.1), and
 KaTeX (MIT), whose stylesheet and fonts `@tellegen/svelte` bundles for the
 Learn more panel, and `uqr` (MIT), which draws the QR code on the UAE slides.
 

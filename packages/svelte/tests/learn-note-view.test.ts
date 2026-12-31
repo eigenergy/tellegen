@@ -1,7 +1,7 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import LearnNoteView from '../src/lib/components/learn/LearnNoteView.svelte';
-import { noteTerms, termLabel } from '../src/lib/learn/note.js';
+import { noteTerms, symbolText, termLabel } from '../src/lib/learn/note.js';
 import { LEARN_NOTES } from '../src/lib/learn/notes.js';
 
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'" };
@@ -31,16 +31,25 @@ describe.each(LEARN_NOTES.map((entry) => entry.id))(
 			return { note, body: render(LearnNoteView, { props: { note } }).body };
 		};
 
-		it('names every symbol button from the glossary', async () => {
+		it('names every symbol button by what it shows, then the glossary', async () => {
 			const { note, body } = await load();
 			const terms = noteTerms(note);
-			const buttons = tags(body, 'button', (attributes) => attributes.has('data-sym'));
+			const buttons = [...body.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)]
+				.map(([, attributes, content]) => ({
+					attributes: tags(`<b${attributes}>`, 'b', () => true)[0],
+					content
+				}))
+				.filter(({ attributes }) => attributes.has('data-sym'));
 			expect(buttons.length).toBeGreaterThan(0);
-			for (const button of buttons) {
-				const term = terms.get(button.get('data-sym')!);
+			for (const { attributes, content } of buttons) {
+				const term = terms.get(attributes.get('data-sym')!);
 				expect(term).toBeDefined();
-				expect(button.get('aria-label')).toBe(termLabel(term!));
-				expect(button.get('aria-label')!.trim()).not.toBe('');
+				const name = attributes.get('aria-label')!;
+				expect(name).toBe(termLabel(term!, note.math.inline[term!.tex]));
+				// The prerendered name starts with the text the button shows.
+				const shown = symbolText(content);
+				expect(shown).not.toBe('');
+				expect(name.startsWith(`${shown}: ${term!.meaning}`)).toBe(true);
 			}
 			// A row's text is in its button's name and is read once.
 			const meanings = tags(body, 'span', (attributes) =>
