@@ -74,41 +74,41 @@
 	}
 
 	.transition {
-		stroke: var(--text-secondary);
+		stroke: var(--text-secondary, currentColor);
 		stroke-dasharray: 3 2;
 	}
 
 	circle {
-		fill: var(--accent);
+		fill: var(--accent, currentColor);
 	}
 
 	.phases {
-		color: var(--text-secondary);
-		font-size: var(--fs-micro);
+		color: var(--text-secondary, currentColor);
+		font-size: var(--fs-micro, 12px);
 		font-variant-numeric: tabular-nums;
 		overflow-wrap: anywhere;
 	}
 
 	.axis {
-		stroke: var(--line);
+		stroke: var(--line, currentColor);
 		stroke-width: 1;
 	}
 
 	.label {
-		fill: var(--text-secondary);
-		font-family: var(--font-sans);
-		font-size: var(--fs-micro);
+		fill: var(--text-secondary, currentColor);
+		font-family: var(--font-sans, system-ui);
+		font-size: var(--fs-micro, 12px);
 		font-variant-numeric: tabular-nums;
 	}
 
 	polyline {
 		fill: none;
-		stroke: var(--accent);
+		stroke: var(--accent, currentColor);
 		stroke-width: 1.8;
 		stroke-linejoin: round;
 		stroke-dasharray: 1;
 		stroke-dashoffset: 1;
-		animation: sparkline-draw var(--dur-slow) var(--ease-out) forwards;
+		animation: sparkline-draw var(--dur-slow, 0s) var(--ease-out, ease-out) forwards;
 	}
 
 	polyline.live {

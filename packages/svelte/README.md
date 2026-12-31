@@ -110,7 +110,7 @@ Without the optional worker, imported AC OPF instances open for inspection only.
 ## Iteration history
 
 To show live progress in a custom solve panel, pass the case's
-`acOpfProgress` as `progress`. Both package entry points export the chart.
+`acOpfProgress` as `progress`. Both Svelte entry points export the chart. It inherits the host text color outside the `.tellegen` theme.
 
 ```svelte
 <script lang="ts">
