@@ -1,18 +1,23 @@
 {
   "artifacts": {
     "npm": [
-      "@tellegen/engine@0.12.4"
+      "@tellegen/engine@0.12.5",
+      "@tellegen/svelte@0.12.5"
     ]
   },
-  "base": "01fd4e0baef6ac99c832f3ccf7f15c08a299f90a",
-  "baseTree": "fbcbad318b88296a5e645ea0c90368a0ca95babf",
+  "base": "14ffa290bc1a0aff24d2f95f1be3229fd3df1082",
+  "baseTree": "7d8566634f40b8eb85b3a171d7d14018f8d9bf04",
   "compatibility": "Review each affected changelog and the Rust API comparison before merging.",
   "recovery": "Verify source and archive digests first. Retry missing outputs only. Stop on conflicting bytes. See docs/src/release-receipts.md.",
-  "versionTreeBeforeManifest": "646f8b7eb4a41d3c437826308a0950ece930cd0b",
+  "versionTreeBeforeManifest": "2c754152dc0ed1676cf8992e97937d625aeadfe4",
   "versions": {
     "@tellegen/engine": {
-      "from": "0.12.3",
-      "to": "0.12.4"
+      "from": "0.12.4",
+      "to": "0.12.5"
+    },
+    "@tellegen/svelte": {
+      "from": "0.12.4",
+      "to": "0.12.5"
     }
   }
 }
