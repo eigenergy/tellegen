@@ -5,8 +5,11 @@ import {
 	noteTerm,
 	noteTex,
 	pickNote,
-	proseParts
+	proseParts,
+	symbolText,
+	termLabel
 } from '../src/lib/learn/note.js';
+import { typesetMath } from '../src/lib/learn-math.js';
 import dcopf from '../src/lib/learn/dcopf.js';
 import { LEARN_NOTES } from '../src/lib/learn/notes.js';
 import type { LearnNoteEntry, LearnNoteSource } from '../src/lib/learn/types.js';
@@ -114,6 +117,50 @@ describe.each(LEARN_NOTES.map((entry) => [entry.id, entry] as const))(
 		});
 	}
 );
+
+describe('naming a symbol', () => {
+	const typeset = (...sources: string[]) =>
+		typesetMath({
+			id: 'test',
+			title: 'Test',
+			summary: '',
+			sections: [],
+			symbols: sources.map((tex, i) => ({ id: `s${i}`, tex, meaning: 'm' })),
+			sensitivities: []
+		}).inline;
+
+	it('reads the text a typeset symbol shows, with its subscripts, primes and accents', () => {
+		const html = typeset(
+			String.raw`E_c`,
+			String.raw`x'`,
+			String.raw`\bar f_\ell`,
+			String.raw`\mathcal{G}_i`,
+			String.raw`a<b \& c`
+		);
+		expect(symbolText(html[String.raw`E_c`])).toBe('Ec');
+		expect(symbolText(html[String.raw`x'`])).toBe('x′');
+		// KaTeX puts a zero-width space after the accent, which divides the visible words.
+		expect(symbolText(html[String.raw`\bar f_\ell`])).toBe('fˉ ℓ');
+		expect(symbolText(html[String.raw`\mathcal{G}_i`])).toBe('Gi');
+		expect(symbolText(html[String.raw`a<b \& c`])).toBe('a<b&c');
+	});
+	it('names it by that text, then its meaning and unit', () => {
+		const html = typeset(String.raw`E_c`, String.raw`\mathcal{G}_i`);
+		expect(
+			termLabel(
+				{ id: 'E', tex: 'E_c', meaning: 'Yearly electricity demand of country c', unit: 'TWh' },
+				html[String.raw`E_c`]
+			)
+		).toBe('Ec: Yearly electricity demand of country c, TWh');
+		expect(
+			termLabel(
+				{ id: 'Gi', tex: String.raw`\mathcal{G}_i`, meaning: 'Generators at bus i' },
+				html[String.raw`\mathcal{G}_i`]
+			)
+		).toBe('Gi: Generators at bus i');
+		expect(termLabel({ id: 'x', tex: 'x', meaning: 'Untypeset' }, '')).toBe('Untypeset');
+	});
+});
 
 describe('looking up a term', () => {
 	it("gives a symbol's typeset HTML, meaning and unit, as the popover shows them", () => {
