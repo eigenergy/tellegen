@@ -9,7 +9,7 @@
 	const terms = $derived(noteTerms(note));
 	const label = (id: string) => {
 		const found = terms.get(id);
-		return found ? termLabel(found) : id;
+		return found ? termLabel(found, note.math.inline[found.tex] ?? '') : id;
 	};
 	/** The number of the first equation in each section: equations count through the note. */
 	const firstEquation = $derived(
@@ -104,7 +104,7 @@
 			{#each list as item (item.id)}
 				<li>
 					<!-- The button's name says what the row says, so the text beside it is read once. -->
-					<button type="button" class="symbol" data-sym={item.id} aria-label={termLabel(item)}>
+					<button type="button" class="symbol" data-sym={item.id} aria-label={label(item.id)}>
 						{@render inline(item.id)}
 					</button>
 					<span class="meaning" aria-hidden="true">
