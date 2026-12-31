@@ -568,7 +568,7 @@
 	.lead {
 		font-size: var(--fs-title);
 		font-weight: 600;
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.where {
 		color: var(--text-secondary);
@@ -582,9 +582,9 @@
 	.chip {
 		display: inline-flex;
 		align-items: center;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: 999px;
-		background: var(--surface-control);
+		background: var(--raised);
 	}
 	.chip.current {
 		border-color: var(--accent);
@@ -597,7 +597,7 @@
 		min-height: 32px;
 		border: 0;
 		background: none;
-		color: var(--text-primary);
+		color: var(--ink);
 		font: inherit;
 		cursor: pointer;
 	}
@@ -623,7 +623,7 @@
 		stroke-linecap: round;
 	}
 	.remove:hover {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.reset-all,
 	.link {
@@ -632,8 +632,8 @@
 		padding: 0 12px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
-		color: var(--text-primary);
+		background: var(--raised);
+		color: var(--ink);
 		font: inherit;
 		cursor: pointer;
 	}
@@ -644,7 +644,7 @@
 	.link {
 		min-height: 28px;
 		padding: 0 10px;
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	.results {
@@ -670,7 +670,7 @@
 		font-size: calc(var(--fs-body) * 1.75);
 		line-height: 1.15;
 		font-weight: 600;
-		color: var(--text-primary);
+		color: var(--ink);
 		white-space: nowrap;
 		letter-spacing: -0.01em;
 		transition: opacity var(--dur-med) var(--ease-out);
@@ -733,7 +733,7 @@
 	}
 	.totals dd {
 		margin: 0;
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 
 	.line {
@@ -745,7 +745,7 @@
 		color: var(--text-secondary);
 	}
 	.line b {
-		color: var(--text-primary);
+		color: var(--ink);
 		font-weight: 600;
 		white-space: nowrap;
 	}
@@ -764,7 +764,7 @@
 		margin: 2px 0 0;
 		font-size: calc(var(--fs-body) * 1.25);
 		font-weight: 600;
-		color: var(--text-primary);
+		color: var(--ink);
 		white-space: nowrap;
 	}
 
@@ -794,7 +794,7 @@
 		align-items: flex-start;
 		gap: 1px;
 		min-width: 0;
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.assumption a,
 	.tag {
@@ -802,7 +802,7 @@
 		color: var(--text-secondary);
 	}
 	.assumption a {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.assumption .value {
 		max-width: 50%;
@@ -848,7 +848,7 @@
 	}
 	tbody th {
 		padding-left: 0;
-		color: var(--text-primary);
+		color: var(--ink);
 		text-align: left;
 	}
 	tbody button {
@@ -862,7 +862,7 @@
 	}
 	button:focus-visible,
 	a:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	/* On a phone the sheet's first screen holds the tiles and the three results. */

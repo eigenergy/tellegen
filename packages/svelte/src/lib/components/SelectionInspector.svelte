@@ -63,7 +63,7 @@
 
 {#if shown}
 	<aside
-		class="selection-inspector"
+		class="selection-inspector glass"
 		aria-label="Selection"
 		data-testid="selection-inspector"
 		data-place={at.side}
@@ -103,7 +103,7 @@
 		z-index: var(--z-chrome);
 		background: var(--panel);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-2);
+		box-shadow: var(--elev-1);
 		color: var(--ink);
 		font-family: var(--font-sans);
 	}

@@ -97,9 +97,9 @@
 		margin: 3px 0;
 	}
 	button {
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		padding: 4px 8px;
@@ -109,6 +109,6 @@
 		cursor: pointer;
 	}
 	[role='alert'] {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 </style>

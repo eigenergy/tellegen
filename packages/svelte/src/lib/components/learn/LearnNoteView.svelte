@@ -135,7 +135,7 @@
 
 	{#each note.sections as section, sectionIndex (section.heading)}
 		<section>
-			<h3>{section.heading}</h3>
+			<h3><span class="number" aria-hidden="true">{sectionIndex + 1}</span>{section.heading}</h3>
 			<p>
 				{#each proseParts(section.text) as part, i (i)}
 					{#if part.kind === 'text'}{part.text}{:else}<button
@@ -157,7 +157,8 @@
 					tabindex="0"
 					aria-label={`Equation ${firstEquation[sectionIndex] + index}`}
 				>
-					{@html note.math.display[tex] ?? ''}
+					<div class="math">{@html note.math.display[tex] ?? ''}</div>
+					<span class="tag" aria-hidden="true">({firstEquation[sectionIndex] + index})</span>
 				</div>
 			{/each}
 		</section>
@@ -168,7 +169,7 @@
 
 	{#if popover && term && position}
 		<div
-			class="popover"
+			class="popover glass"
 			role="tooltip"
 			style:top="{position.top}px"
 			style:left="{position.left}px"
@@ -185,12 +186,15 @@
 	.learn {
 		position: relative;
 		padding: var(--space-xl) var(--space-xl) var(--space-3xl);
-		color: var(--text-primary);
-		font: var(--fs-body) / var(--lh-relaxed) var(--font-sans);
+		color: var(--ink);
+		font: var(--fs-body) / var(--lh-normal) var(--font-sans);
 	}
+	/* Set like a clause of a technical standard: the title on the rating plate's wide
+	   letters, numbered sections and numbered equations, Computer Modern for the math. */
 	h2 {
 		margin: 0 0 var(--space-xs);
-		font: 600 var(--fs-display) / var(--lh-tight) var(--font-display);
+		font: 600 var(--fs-display) / var(--lh-tight) var(--font-wide);
+		letter-spacing: -0.005em;
 	}
 	.summary {
 		margin: 0 0 var(--space-3xl);
@@ -200,24 +204,51 @@
 		margin-top: var(--space-3xl);
 	}
 	h3 {
-		margin: 0 0 var(--space-2xs);
-		font: 600 var(--fs-heading) / var(--lh-snug) var(--font-display);
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-md);
+		margin: 0 0 var(--space-xs);
+		font: 600 var(--fs-heading) / var(--lh-snug) var(--font-wide);
+	}
+	.number {
+		min-width: 1.1em;
+		color: var(--text-tertiary);
+		font-variant-numeric: tabular-nums lining-nums;
+	}
+	/* The term lists are reference matter: smaller, unnumbered. */
+	.terms h3 {
+		font: 600 var(--fs-label) / var(--lh-snug) var(--font-sans);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-secondary);
 	}
 	p {
 		margin: 0;
 	}
 	.equation {
+		display: grid;
+		/* The math column grows to its width, so a wide equation scrolls the whole
+		   box, number included; the box is what the keyboard focuses and scrolls. */
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: var(--space-lg);
 		margin-top: var(--space-lg);
 		padding: var(--space-md) var(--space-lg);
 		border-radius: var(--radius-panel);
-		background: var(--surface-control);
+		background: var(--raised);
 		/* A wide equation scrolls inside its own box, never the panel. */
 		overflow-x: auto;
 		overflow-y: hidden;
 		overscroll-behavior-x: contain;
 	}
+	.tag {
+		color: var(--text-tertiary);
+		font-size: var(--fs-label);
+		font-variant-numeric: tabular-nums lining-nums;
+		white-space: nowrap;
+	}
 	.equation:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.equation :global(.katex-display) {
@@ -228,7 +259,7 @@
 	}
 	/* The typeset symbols: pointing at one shows what it means. */
 	.learn :global([data-sym]) {
-		border-radius: var(--radius-xs);
+		border-radius: var(--radius-sm);
 		transition:
 			background-color var(--dur-fast) var(--ease-out),
 			color var(--dur-fast) var(--ease-out);
@@ -241,7 +272,7 @@
 		background: var(--accent-soft);
 	}
 	.learn :global([data-sym][data-active]) {
-		color: var(--text-accent);
+		color: var(--accent);
 		box-shadow: 0 0 0 2px var(--accent-soft);
 	}
 	button {
@@ -254,12 +285,12 @@
 		cursor: pointer;
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
 	.ref {
 		border-bottom: 1px dotted var(--border-strong);
-		border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+		border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 	}
 	/* One symbol column for the whole list, as wide as its widest symbol. */
 	.terms ul {
@@ -276,14 +307,14 @@
 		grid-template-columns: subgrid;
 		align-items: baseline;
 		padding: var(--space-xs) 0;
-		border-top: 1px solid var(--border-default);
+		border-top: 1px solid var(--line);
 	}
 	.symbol {
 		justify-self: start;
 		padding: var(--space-3xs) var(--space-2xs);
 	}
 	.meaning {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.unit {
 		display: block;
@@ -301,10 +332,10 @@
 		width: max-content;
 		max-width: min(280px, calc(100% - 24px));
 		padding: var(--space-sm) var(--space-md);
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		background: var(--surface-menu);
-		box-shadow: var(--elev-tooltip);
+		background: var(--raised);
+		box-shadow: var(--elev-1);
 		font-size: var(--fs-label);
 		line-height: var(--lh-snug);
 		pointer-events: none;

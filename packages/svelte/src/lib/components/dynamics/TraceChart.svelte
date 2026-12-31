@@ -136,7 +136,7 @@
 		}
 		for (const r of refLines) {
 			g.setLineDash([4, 3]);
-			g.strokeStyle = cssColor('--warn');
+			g.strokeStyle = cssColor('--caution');
 			const y = Math.round(yOf(r.value)) + 0.5;
 			g.beginPath();
 			g.moveTo(PAD_L, y);
@@ -354,14 +354,14 @@
 		touch-action: pan-y;
 	}
 	canvas:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
 	.axes {
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: 12px;
 		color: var(--text-tertiary);
 	}

@@ -26,11 +26,11 @@ import {
 	strokeColours,
 	type FanState
 } from './paint.js';
+import { labelFont } from '../../label-font.svelte.js';
 import {
 	ACCENT,
 	CORRIDOR_PX,
 	INK,
-	LABEL_FONT,
 	PAPER,
 	PATH,
 	SYMBOL_INK,
@@ -263,7 +263,7 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 			background: true,
 			getBackgroundColor: paperText(220),
 			backgroundPadding: [3, 1],
-			fontFamily: LABEL_FONT,
+			fontFamily: labelFont(),
 			characterSet: 'auto',
 			updateTriggers: { getColor: s.zones.states }
 		}),
@@ -396,7 +396,7 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 						background: true,
 						getBackgroundColor: paperText(200),
 						backgroundPadding: [2, 0],
-						fontFamily: LABEL_FONT,
+						fontFamily: labelFont(),
 						characterSet: 'auto'
 					}),
 					// A transformer's vector group and rating, above its symbol: below sits a centre tap.
@@ -416,7 +416,7 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 						background: true,
 						getBackgroundColor: paperText(220),
 						backgroundPadding: [2, 1],
-						fontFamily: LABEL_FONT,
+						fontFamily: labelFont(),
 						characterSet: 'auto'
 					})
 				]
@@ -507,7 +507,7 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 			background: true,
 			getBackgroundColor: alpha(s.palette.paper, 230),
 			backgroundPadding: [3, 1],
-			fontFamily: LABEL_FONT,
+			fontFamily: labelFont(),
 			characterSet: 'auto'
 		})
 	];
@@ -615,7 +615,7 @@ function landmarkLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 			background: true,
 			getBackgroundColor: paperText(220),
 			backgroundPadding: [2, 1],
-			fontFamily: LABEL_FONT,
+			fontFamily: labelFont(),
 			characterSet: 'auto'
 		})
 	];
@@ -719,7 +719,7 @@ function sharedRouteLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 						background: true,
 						getBackgroundColor: paperText(230),
 						backgroundPadding: [3, 1],
-						fontFamily: LABEL_FONT,
+						fontFamily: labelFont(),
 						characterSet: 'auto',
 						pickable: true
 					})
@@ -934,7 +934,7 @@ function stackLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 						background: true,
 						getBackgroundColor: paperText(220),
 						backgroundPadding: [2, 1],
-						fontFamily: LABEL_FONT,
+						fontFamily: labelFont(),
 						characterSet: 'auto'
 					})
 				]

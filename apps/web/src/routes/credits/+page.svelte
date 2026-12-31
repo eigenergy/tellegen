@@ -230,7 +230,7 @@
 	.back {
 		display: inline-block;
 		margin-bottom: 26px;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: var(--fs-body);
 		text-decoration: none;
 	}
@@ -238,7 +238,7 @@
 	h1,
 	h2,
 	h3 {
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		letter-spacing: 0;
 	}
 
@@ -271,7 +271,7 @@
 	.citation {
 		margin: 8px 0 12px;
 		padding-left: 14px;
-		color: var(--ink-dim);
+		color: var(--text-secondary);
 	}
 
 	a {

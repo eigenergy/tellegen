@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { FONT_NARROW } from '../fonts.js';
 	import { coarsePointer, tooltipStyle } from '../tooltip.js';
 	import { SCHEMATIC_PALETTES } from './schematic/palette.js';
 	import { resultPendingOrFailed } from '../controller/case-revision.js';
@@ -625,7 +626,7 @@
 					? [120, 116, 108, 200]
 					: economicsOn
 						? marginal
-							? [215, 38, 30, 250]
+							? [179, 38, 30, 250]
 							: [150, 146, 137, 150]
 						: f
 							? operatingLoadingColor(state)
@@ -1848,7 +1849,7 @@
 		for (const gauge of gauges) {
 			const { x, y } = gauge;
 			const over = gauge.state === 'violation' || gauge.state === 'at-limit';
-			const colour = over ? '#d7261e' : gauge.state === 'warning' ? '#e3a008' : '#4a5563';
+			const colour = over ? '#b3261e' : gauge.state === 'warning' ? '#b07800' : '#4a5563';
 			const [lx, ly] = gaugeLeader(gauge);
 			ctx.strokeStyle = colour;
 			ctx.lineWidth = 1.2;
@@ -1860,14 +1861,14 @@
 			ctx.beginPath();
 			ctx.arc(gauge.ax, gauge.ay, 2.5, 0, 2 * Math.PI);
 			ctx.fill();
-			ctx.fillStyle = over ? '#d7261e' : '#ffffff';
+			ctx.fillStyle = over ? '#b3261e' : '#ffffff';
 			ctx.fillRect(x, y, GAUGE_WIDTH, GAUGE_HEIGHT);
 			ctx.lineWidth = 1;
 			ctx.strokeRect(x, y, GAUGE_WIDTH, GAUGE_HEIGHT);
-			ctx.font = `${over ? '600 ' : ''}12px "IBM Plex Sans", sans-serif`;
+			ctx.font = `${over ? '600 ' : ''}12px ${FONT_NARROW}`;
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
-			ctx.fillStyle = over ? '#ffffff' : gauge.state === 'warning' ? '#8a5a00' : '#18202b';
+			ctx.fillStyle = over ? '#ffffff' : gauge.state === 'warning' ? '#946000' : '#18202b';
 			ctx.fillText(gaugeText(gauge.loading), x + GAUGE_WIDTH / 2, y + GAUGE_HEIGHT / 2);
 		}
 		ctx.restore();
@@ -1878,7 +1879,7 @@
 					...(resultContext.voltage ? ['Voltage 0.90 to 1.10 pu'] : []),
 					`Loading: amber from ${warningPref.value}%, red at 100%`
 				];
-		ctx.font = '12px "IBM Plex Sans", sans-serif';
+		ctx.font = `12px ${FONT_NARROW}`;
 		const wrapped: string[] = [];
 		for (const line of lines) {
 			let current = '';
@@ -1891,7 +1892,7 @@
 			}
 			wrapped.push(current);
 		}
-		ctx.fillStyle = '#fcfbf7';
+		ctx.fillStyle = '#f7f8fa';
 		ctx.fillRect(12, 12, Math.min(width - 24, 710), 14 + wrapped.length * 16);
 		ctx.fillStyle = '#252525';
 		wrapped.forEach((line, i) => ctx.fillText(line, 20, 30 + i * 16));
@@ -2511,19 +2512,19 @@
 		background: rgb(158 153 144);
 	}
 	.swatch.near {
-		background: var(--amber);
+		background: var(--caution);
 	}
 	.swatch.over {
-		background: var(--red);
+		background: var(--alarm);
 	}
 	.swatch.unrated {
 		background: rgb(155 150 140 / 0.45);
 	}
 	.toolbar select {
 		font: inherit;
-		background: var(--paper);
+		background: var(--panel);
 		color: var(--ink);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 4px;
 	}
@@ -2540,10 +2541,10 @@
 		height: 44px;
 		padding: 0 26px 0 8px;
 		font-size: 16px;
-		background-color: var(--surface-control);
+		background-color: var(--raised);
 		background-image:
-			linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%),
-			linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%);
+			linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
+			linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
 		background-position:
 			right 12px center,
 			right 8px center;
@@ -2565,7 +2566,7 @@
 		min-width: 44px;
 	}
 	.toolbar.compact button[aria-expanded='true'] {
-		color: var(--text-accent);
+		color: var(--accent);
 		background: var(--accent-soft);
 	}
 	.compact .controls {
@@ -2595,7 +2596,7 @@
 		--gauge-bg: color-mix(in srgb, var(--raised) 94%, transparent);
 		--gauge-line: var(--line);
 		--gauge-ink: var(--ink);
-		--gauge-warn: #8a5a00;
+		--gauge-warn: #946000;
 	}
 	:global(.tellegen[data-theme='dark']) .tx-stage {
 		--gauge-warn: #f2c14e;
@@ -2628,7 +2629,7 @@
 		gap: 0;
 		padding: 0;
 		font-size: var(--fs-label);
-		background: var(--surface-panel, var(--paper));
+		background: var(--panel, var(--panel));
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
 		box-shadow: var(--elev-1);
@@ -2739,7 +2740,7 @@
 	}
 	.segmented button[aria-pressed='true'] {
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.gauges {
 		position: absolute;
@@ -2779,14 +2780,14 @@
 	}
 	.utilization-gauge.warning .pill {
 		color: var(--gauge-warn);
-		border-color: var(--amber);
+		border-color: var(--caution);
 	}
 	/* The light theme's red in both themes: white text on the dark theme's lighter red is too
 	   faint to read. */
 	.utilization-gauge.over .pill {
 		color: #fff;
-		background: #d7261e;
-		border-color: #d7261e;
+		background: #b3261e;
+		border-color: #b3261e;
 		font-weight: 600;
 	}
 	.utilization-gauge[aria-pressed='true'] .pill {
@@ -2797,7 +2798,7 @@
 		outline: none;
 	}
 	.utilization-gauge:focus-visible .pill {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
 	@media (pointer: coarse) {
@@ -2825,10 +2826,10 @@
 		fill: var(--gauge-warn);
 	}
 	.leaders .violation line {
-		stroke: var(--red);
+		stroke: var(--alarm);
 	}
 	.leaders .violation circle {
-		fill: var(--red);
+		fill: var(--alarm);
 	}
 	.legend {
 		overflow: auto;
@@ -2845,7 +2846,7 @@
 		font: var(--fs-label) / 1.5 var(--font-sans);
 		color: var(--text-secondary);
 		/* Chromium's headless shell can occlude the canvases past the scroll clip with a solid colour. */
-		background: linear-gradient(var(--paper), var(--paper));
+		background: linear-gradient(var(--panel), var(--panel));
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
 	}
@@ -2879,7 +2880,7 @@
 		height: 24px;
 		padding: 0;
 		color: var(--ink);
-		background: var(--surface-control);
+		background: var(--raised);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		cursor: pointer;
@@ -2910,7 +2911,7 @@
 	.voltage-key {
 		width: 100%;
 		min-width: 0;
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	/* The same heading row as the result cards: the name, then Docs, clear of the collapse toggle. */
 	.key-heading {
@@ -2944,7 +2945,7 @@
 	}
 	.key-heading .docs {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: none;
 	}
 	.key-heading .docs:hover {
@@ -3024,7 +3025,7 @@
 		font: 12px var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		color: var(--text-secondary);
-		background: color-mix(in srgb, var(--paper) 80%, transparent);
+		background: color-mix(in srgb, var(--panel) 80%, transparent);
 		border-radius: var(--radius-control);
 		pointer-events: none;
 	}

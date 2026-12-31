@@ -4,7 +4,7 @@
 </script>
 
 <div
-	class="water-tooltip"
+	class="water-tooltip glass"
 	role="tooltip"
 	style:left="{tooltip.x}px"
 	style:top="{tooltip.y}px"
@@ -26,7 +26,7 @@
 		background: var(--panel);
 		color: var(--ink);
 		border: 1px solid var(--line);
-		box-shadow: var(--elev-tooltip);
+		box-shadow: var(--elev-1);
 		font-size: 12px;
 		line-height: 1.5;
 		border-radius: var(--radius-control);

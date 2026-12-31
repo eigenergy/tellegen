@@ -79,7 +79,7 @@
 			if (e.target === e.currentTarget) commands.hide();
 		}}
 	>
-		<div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+		<div class="palette glass" role="dialog" aria-modal="true" aria-label="Command palette">
 			<input
 				{@attach focusWhileOpen}
 				bind:value={commands.query}
@@ -152,8 +152,8 @@
 		background: var(--raised);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-menu);
-		font: var(--fs-body) / var(--lh-tight, 1.2) var(--font-display);
+		box-shadow: var(--elev-1);
+		font: var(--fs-body) / var(--lh-tight, 1.2) var(--font-sans);
 		color: var(--ink);
 		animation: rise var(--dur-fast) ease-out;
 	}
@@ -178,7 +178,7 @@
 		outline: none;
 	}
 	input::placeholder {
-		color: var(--ink-faint);
+		color: var(--text-tertiary);
 	}
 	.options {
 		padding: var(--space-xs, 4px) var(--space-sm, 8px) var(--space-sm, 8px);
@@ -240,13 +240,13 @@
 		color: var(--text-secondary);
 	}
 	kbd {
-		font-family: var(--font-mono);
-		font-size: var(--fs-meta);
+		font-family: var(--font-sans);
+		font-size: var(--fs-label);
 		padding: 1px 4px;
 		margin-right: 3px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
-		background: var(--surface-control, transparent);
+		background: var(--raised, transparent);
 	}
 	@media (max-width: 600px) {
 		.keys {

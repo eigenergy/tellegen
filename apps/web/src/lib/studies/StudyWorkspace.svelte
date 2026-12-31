@@ -1279,7 +1279,7 @@
 		min-height: 0;
 		height: 100%;
 		color: var(--ink);
-		font: var(--fs-body) / 1.45 var(--font-display);
+		font: var(--fs-body) / 1.45 var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		--inset: var(--space-xl);
 	}
@@ -1326,7 +1326,7 @@
 		color: var(--text-secondary);
 	}
 	.storage > button:hover:enabled {
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: underline;
 	}
 	.file-button {
@@ -1340,7 +1340,7 @@
 		cursor: pointer;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 	}
 	.file-button input {
 		position: absolute;
@@ -1411,8 +1411,8 @@
 		min-width: 0;
 		width: 100%;
 		box-sizing: border-box;
-		background: var(--surface-control);
-		border: 1px solid var(--line);
+		background: var(--raised);
+		border: 1px solid var(--border-strong);
 		padding: 5px 8px;
 		border-radius: var(--radius-control);
 	}
@@ -1427,9 +1427,9 @@
 	button {
 		padding: 4px 10px;
 		font-size: var(--fs-label);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		cursor: pointer;
 	}
 	button:disabled {
@@ -1437,7 +1437,7 @@
 		cursor: default;
 	}
 	button:hover:enabled {
-		border-color: var(--border-strong);
+		border-color: var(--text-tertiary);
 	}
 	button.primary {
 		background: var(--accent-fill);
@@ -1452,7 +1452,7 @@
 		background: none;
 		border: 0;
 		padding: 6px 0;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: 12px;
 	}
 	button:focus-visible,
@@ -1460,7 +1460,7 @@
 	select:focus-visible,
 	summary:focus-visible,
 	.file-button:focus-within {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.toolbar {
@@ -1648,7 +1648,7 @@
 	thead th {
 		position: sticky;
 		top: 0;
-		background: var(--paper);
+		background: var(--panel);
 		white-space: nowrap;
 		font-weight: 500;
 	}
@@ -1719,7 +1719,7 @@
 	}
 	.error {
 		color: var(--negative, #a62922);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid currentColor;
 		border-radius: var(--radius-control);
 		padding: 8px 12px;

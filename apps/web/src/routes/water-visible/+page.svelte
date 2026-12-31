@@ -41,7 +41,7 @@
 	}
 	h1 {
 		margin: 0 0 24px;
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		font-size: 34px;
 		letter-spacing: 0;
 	}
@@ -70,7 +70,7 @@
 		border-color: var(--accent);
 	}
 	.demos a:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.name {

@@ -175,7 +175,7 @@
 	}
 	h5 {
 		margin-top: 4px;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		color: var(--text-tertiary);
 	}
 	.action {
@@ -184,9 +184,9 @@
 		align-items: flex-start;
 		min-height: 36px;
 		padding: 6px 10px;
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		text-align: left;
@@ -246,7 +246,7 @@
 		color: var(--text-secondary);
 	}
 	fieldset {
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
 		padding: 4px 8px;
 	}

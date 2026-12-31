@@ -61,7 +61,7 @@
 		font-size: 12px;
 	}
 	.warning {
-		border-color: var(--warn);
+		border-color: var(--caution);
 	}
 	dl {
 		margin: 0.4rem 0 0;

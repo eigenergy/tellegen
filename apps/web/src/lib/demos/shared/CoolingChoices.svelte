@@ -100,7 +100,7 @@
 		padding: var(--space-sm);
 		border: 1px solid var(--line);
 		border-radius: 8px;
-		background: var(--surface-control);
+		background: var(--raised);
 		cursor: pointer;
 		transition:
 			border-color var(--dur-fast) var(--ease-out),
@@ -152,7 +152,7 @@
 		cursor: pointer;
 	}
 	.tile:has(input:focus-visible) {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.art {
@@ -170,7 +170,7 @@
 		white-space: nowrap;
 		font-weight: 600;
 		line-height: var(--lh-tight);
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.figures {
 		grid-area: figures;
@@ -182,7 +182,7 @@
 		color: var(--text-secondary);
 	}
 	.cost {
-		color: var(--text-primary);
+		color: var(--ink);
 		font-weight: 500;
 		transition: opacity var(--dur-med) var(--ease-out);
 	}

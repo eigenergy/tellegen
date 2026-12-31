@@ -20,10 +20,10 @@
 <style>
 	.mode {
 		display: inline-flex;
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		overflow: hidden;
-		background: var(--surface-control);
+		background: var(--raised);
 	}
 	button {
 		padding: 4px 10px;
@@ -31,19 +31,19 @@
 		background: none;
 		color: var(--text-secondary);
 		font: inherit;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		cursor: pointer;
 		white-space: nowrap;
 	}
 	button + button {
-		border-left: 1px solid var(--border-default);
+		border-left: 1px solid var(--line);
 	}
 	button[aria-pressed='true'] {
 		background: var(--accent-fill);
 		color: var(--on-accent);
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: -2px;
 	}
 </style>

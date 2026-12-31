@@ -79,12 +79,12 @@
 	}
 
 	circle {
-		fill: var(--accent, currentColor);
+		fill: var(--series-1, currentColor);
 	}
 
 	.phases {
 		color: var(--text-secondary, currentColor);
-		font-size: var(--fs-micro, 12px);
+		font-size: var(--fs-label, 12px);
 		font-variant-numeric: tabular-nums;
 		overflow-wrap: anywhere;
 	}
@@ -96,14 +96,14 @@
 
 	.label {
 		fill: var(--text-secondary, currentColor);
-		font-family: var(--font-sans, system-ui);
-		font-size: var(--fs-micro, 12px);
+		font-family: var(--font-narrow, system-ui);
+		font-size: var(--fs-label, 12px);
 		font-variant-numeric: tabular-nums;
 	}
 
 	polyline {
 		fill: none;
-		stroke: var(--accent, currentColor);
+		stroke: var(--series-1, currentColor);
 		stroke-width: 1.8;
 		stroke-linejoin: round;
 		stroke-dasharray: 1;
@@ -120,6 +120,11 @@
 		to {
 			stroke-dashoffset: 0;
 		}
+	}
+
+	:global(.tellegen:not([data-motion])) polyline {
+		animation: none;
+		stroke-dashoffset: 0;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

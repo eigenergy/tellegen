@@ -498,7 +498,7 @@
 	.comparison {
 		container-type: inline-size;
 		padding: 14px 18px;
-		font: 13px/1.4 var(--font-display);
+		font: 13px/1.4 var(--font-sans);
 		overflow-wrap: anywhere;
 		color: var(--ink);
 	}
@@ -543,10 +543,10 @@
 		color: var(--text-secondary);
 	}
 	.warning {
-		color: var(--text-warning);
+		color: var(--caution-text);
 	}
 	[role='alert'] {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	label {
 		display: grid;

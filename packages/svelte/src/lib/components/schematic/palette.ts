@@ -3,10 +3,12 @@ import type { RGBA } from '../../colors.js';
 import type { VoltageClass, ZoneState } from '../../diagram/index.js';
 
 export const INK: RGBA = [32, 36, 43, 255];
-export const ACCENT: RGBA = [178, 94, 0, 255];
-export const PAPER: RGBA = [252, 251, 247, 255];
-export const DANGER: RGBA = [184, 50, 42, 255];
-export const WARNING: RGBA = [178, 94, 0, 255];
+/** Selection and flow in the diagrams: amethyst glass, apart from the voltage-level blues,
+ * the hover path's green and the caution and alarm marks. */
+export const ACCENT: RGBA = [139, 58, 150, 255];
+export const PAPER: RGBA = [247, 248, 250, 255];
+export const DANGER: RGBA = [179, 38, 30, 255];
+export const WARNING: RGBA = [176, 120, 0, 255];
 export const SYMBOL_INK: RGBA = [52, 56, 62, 255];
 /** Not connected to any source through closed branches: drawn faint in every colour mode. */
 export const DEAD: RGBA = [196, 191, 182, 110];
@@ -15,8 +17,8 @@ export const HIDDEN: RGBA = [0, 0, 0, 0];
  * stays the colour of MV and above. */
 export const ZONE_INK: RGBA = [112, 104, 90, 255];
 
-/** The diagrams' label font: the UI's IBM Plex Sans. */
-export const LABEL_FONT = 'IBM Plex Sans, system-ui, sans-serif';
+/** The diagrams' label font: the narrow width of the UI's Archivo, for dense labels. */
+export { FONT_NARROW as LABEL_FONT } from '../../fonts.js';
 
 /** A colour at another opacity. */
 export const alpha = (c: RGBA, a: number): RGBA => [c[0], c[1], c[2], a];
@@ -96,12 +98,12 @@ export const ZONE_COLOURS: Record<ZoneState, [RGBA, RGBA]> = {
 		[112, 104, 90, 90]
 	],
 	warning: [
-		[178, 94, 0, 30],
-		[178, 94, 0, 170]
+		[176, 120, 0, 30],
+		[176, 120, 0, 170]
 	],
 	violation: [
-		[184, 50, 42, 34],
-		[184, 50, 42, 190]
+		[179, 38, 30, 34],
+		[179, 38, 30, 190]
 	]
 };
 

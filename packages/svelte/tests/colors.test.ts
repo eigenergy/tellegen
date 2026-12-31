@@ -17,8 +17,16 @@ import {
 	sensitivityDomain,
 	UNIFORM_BUS_GROUND_RADIUS,
 	UNIFORM_BUS_MIN_RADIUS,
-	UNIFORM_BUS_RADIUS
+	UNIFORM_BUS_RADIUS,
+	ramp,
+	SEQUENTIAL_PALETTES,
+	sequentialStops
 } from '../src/lib/colors.js';
+import {
+	DEFAULT_SEQUENTIAL_PALETTE,
+	SEQUENTIAL_PALETTE_IDS,
+	sequential
+} from '../src/lib/palette.svelte.js';
 
 const column = [0.0017, -0.0004, 0.0009, -0.0016, 0.0002, 0.0011, -0.0008];
 
@@ -99,27 +107,44 @@ describe('demand encoding', () => {
 		}
 	});
 
-	it('keeps demand green, apart from blue water and yellow marks', () => {
-		for (const theme of ['light', 'dark'] as const)
-			for (let i = 0; i <= 10; i++) {
-				const [r, g, b] = demandColor(i / 10, theme);
-				expect(g).toBeGreaterThan(r);
-				expect(g).toBeGreaterThan(b);
+	it('paints demand on the chosen sequential ramp', () => {
+		for (const theme of ['light', 'dark'] as const) {
+			expect(demandColor(1, theme)).toEqual(sequentialStops(theme).at(-1));
+			expect(demandColor(0, theme)).toEqual(sequentialStops(theme)[0]);
+		}
+		const verdigris = demandColor(1);
+		sequential.id = 'magma';
+		try {
+			expect(demandColor(1)).toEqual(SEQUENTIAL_PALETTES.magma.light.at(-1));
+			expect(demandColor(1)).not.toEqual(verdigris);
+		} finally {
+			sequential.id = DEFAULT_SEQUENTIAL_PALETTE;
+		}
+	});
+
+	it('gives every palette monotonic lightness, falling on a light map and rising on a dark one', () => {
+		for (const id of SEQUENTIAL_PALETTE_IDS) {
+			const { light, dark } = SEQUENTIAL_PALETTES[id];
+			for (let i = 1; i < light.length; i++) {
+				expect(luminance(light[i])).toBeLessThan(luminance(light[i - 1]));
+				expect(luminance(dark[i])).toBeGreaterThan(luminance(dark[i - 1]));
 			}
+		}
 	});
 
 	it('spreads small demands on a square-root scale and clamps out-of-domain values', () => {
-		// A quarter of the domain lands on the middle stop of the ramp.
-		expect(demandColor(0.25)).toEqual([19, 149, 78, 248]);
-		expect(demandColor(0.25, 'dark')).toEqual([50, 179, 100, 248]);
+		// A quarter of the domain lands half way along the ramp.
+		expect(demandColor(0.25)).toEqual(ramp(sequentialStops('light'), 0.5));
+		expect(demandColor(0.25, 'dark')).toEqual(ramp(sequentialStops('dark'), 0.5));
 		expect(demandColor(-1)).toEqual(demandColor(0));
 		expect(demandColor(4)).toEqual(demandColor(1));
 	});
 
 	it('places the legend stops where the square-root scale puts them', () => {
 		expect(demandGradient).toMatch(/^linear-gradient\(90deg, rgb\(/);
-		expect(demandGradient).toContain('6.25%');
-		expect(demandGradient).toContain('25.00%');
+		expect(demandGradient).toContain('4.00%');
+		expect(demandGradient).toContain('16.00%');
+		expect(demandGradient).toContain('36.00%');
 		expect(demandGradient).toContain('100.00%');
 	});
 
@@ -155,6 +180,13 @@ describe('demand encoding', () => {
 		expect(demandSteps([0, 0])).toEqual([]);
 	});
 
+	it('draws no demand as an empty mark, apart from every step of every palette', () => {
+		for (const id of SEQUENTIAL_PALETTE_IDS)
+			for (const theme of ['light', 'dark'] as const)
+				for (const stop of sequentialStops(theme, id))
+					expect(stop[3] - DEMAND_NONE[theme][3]).toBeGreaterThan(150);
+	});
+
 	it('greys a bus with no demand and steps the rest from the ends of the ramp', () => {
 		const edges = [10, 20, 50, 100];
 		for (const theme of ['light', 'dark'] as const) {
@@ -179,10 +211,10 @@ it('the branch loading key matches the grey, amber and red thresholds', () => {
 		expect(branchLoadingGradient).toContain(`rgb(${rgb}) ${stop}`);
 	}
 	const amber = branchColor(0.92, true).slice(0, 3).join(' ');
-	expect(amber).toBe('227 160 8');
+	expect(amber).toBe('176 120 0');
 	expect(branchLoadingGradient).toContain(`rgb(${amber}) 100%`);
 	// Below the warning threshold a line stays grey, as in the diagram's key.
 	expect(branchColor(0.88, true).slice(0, 3).join(' ')).toBe('124 132 143');
-	expect(branchColor(0.99999999, true).slice(0, 3).join(' ')).toBe('215 38 30');
-	expect(branchColor(1, true).slice(0, 3).join(' ')).toBe('215 38 30');
+	expect(branchColor(0.99999999, true).slice(0, 3).join(' ')).toBe('179 38 30');
+	expect(branchColor(1, true).slice(0, 3).join(' ')).toBe('179 38 30');
 });

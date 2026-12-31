@@ -1,5 +1,10 @@
 import { extent, SMALL_FLOOR } from './format.js';
 import type { BusSizing, DisplayMode } from './state.svelte.js';
+import {
+	DEFAULT_SEQUENTIAL_PALETTE,
+	sequential,
+	type SequentialPaletteId
+} from './palette.svelte.js';
 
 export type RGBA = [number, number, number, number];
 
@@ -37,46 +42,156 @@ function cssGradient(stops: RGBA[]): string {
 	return `linear-gradient(90deg, ${parts.join(', ')})`;
 }
 
-/** Sequential nodal value ramp: a segment of magma, pale cream through
- * orange and magenta to deep violet. Lightness falls monotonically, so the
- * ordering survives every kind of colour vision deficiency, and no stop is
- * the interface's cobalt or the line-limit red and amber. */
-const PRICE_STOPS: RGBA[] = [
-	[252, 236, 178, 235],
-	[253, 168, 115, 238],
-	[227, 80, 98, 242],
-	[146, 41, 129, 246],
-	[52, 16, 98, 250]
-];
-
-/** The same magma segment for a dark basemap, run the other way and cut short
- * of its near-black end: high prices, the ones that matter most, stay the
- * brightest marks on the map. Every stop has at least 3:1 contrast against the
- * dark basemap (#0e0e0e); the lowest, magenta, has 3.1:1. */
-const PRICE_STOPS_DARK: RGBA[] = [
-	[168, 50, 125, 246],
-	[215, 69, 107, 244],
-	[243, 105, 92, 240],
-	[254, 159, 109, 238],
-	[252, 236, 178, 235]
-];
+/** The sequential map ramps a viewer can choose between in Settings. Each has
+ * a light-map form, whose lightness falls as the value rises, and a dark-map
+ * form run the other way, so on either basemap the highest values, the ones
+ * that matter most, are the marks with the most contrast. Every ramp has
+ * monotonic lightness in CAM02-UCS, so the ordering survives every kind of
+ * colour vision deficiency, and none passes through the selection cobalt or
+ * the caution amber and alarm red that line loading uses.
+ *
+ * Verdigris, the default, is cmocean's tempo: weathered copper, sage and
+ * deep teal to ink, the colours of a substation in the rain. Magma is the
+ * ramp Tellegen shipped before; viridis and cividis are the matplotlib
+ * standards (cividis is built for deuteranopia); graphite is for print. */
+export const SEQUENTIAL_PALETTES: Record<
+	SequentialPaletteId,
+	{ label: string; light: RGBA[]; dark: RGBA[] }
+> = {
+	verdigris: {
+		label: 'Verdigris',
+		light: [
+			[213, 219, 201, 235],
+			[145, 186, 152, 238],
+			[63, 156, 129, 240],
+			[18, 118, 118, 244],
+			[28, 77, 97, 246],
+			[23, 36, 71, 250]
+		],
+		dark: [
+			[18, 130, 123, 235],
+			[58, 154, 129, 238],
+			[113, 174, 139, 240],
+			[161, 193, 161, 244],
+			[206, 215, 195, 246],
+			[245, 239, 234, 250]
+		]
+	},
+	magma: {
+		label: 'Magma',
+		light: [
+			[252, 236, 178, 235],
+			[253, 168, 115, 238],
+			[227, 80, 98, 242],
+			[146, 41, 129, 246],
+			[52, 16, 98, 250]
+		],
+		dark: [
+			[168, 50, 125, 246],
+			[215, 69, 107, 244],
+			[243, 105, 92, 240],
+			[254, 159, 109, 238],
+			[252, 236, 178, 235]
+		]
+	},
+	viridis: {
+		label: 'Viridis',
+		light: [
+			[241, 229, 29, 235],
+			[112, 207, 87, 238],
+			[33, 165, 133, 240],
+			[42, 118, 142, 244],
+			[65, 66, 135, 246],
+			[68, 1, 84, 250]
+		],
+		dark: [
+			[71, 42, 122, 235],
+			[53, 94, 141, 238],
+			[35, 137, 142, 240],
+			[46, 179, 124, 244],
+			[137, 213, 72, 246],
+			[253, 231, 37, 250]
+		]
+	},
+	cividis: {
+		label: 'Cividis',
+		light: [
+			[254, 232, 56, 235],
+			[200, 184, 102, 238],
+			[148, 142, 119, 240],
+			[102, 105, 112, 244],
+			[53, 69, 108, 246],
+			[0, 34, 78, 250]
+		],
+		dark: [
+			[47, 66, 109, 235],
+			[90, 95, 110, 238],
+			[126, 125, 120, 240],
+			[167, 157, 115, 244],
+			[211, 192, 95, 246],
+			[254, 232, 56, 250]
+		]
+	},
+	graphite: {
+		label: 'Graphite',
+		light: [
+			[223, 223, 223, 235],
+			[190, 190, 190, 238],
+			[144, 144, 144, 240],
+			[103, 103, 103, 244],
+			[57, 57, 57, 246],
+			[8, 8, 8, 250]
+		],
+		dark: [
+			[81, 81, 81, 235],
+			[121, 121, 121, 238],
+			[163, 163, 163, 240],
+			[204, 204, 204, 244],
+			[233, 233, 233, 246],
+			[253, 253, 253, 250]
+		]
+	}
+};
 
 export type RampTheme = 'light' | 'dark';
 
-export const priceColor = (t: number, theme: RampTheme = 'light'): RGBA =>
-	ramp(theme === 'dark' ? PRICE_STOPS_DARK : PRICE_STOPS, t);
-export const priceGradient = cssGradient(PRICE_STOPS);
-export const priceGradientDark = cssGradient(PRICE_STOPS_DARK);
+/** The stops of the viewer's chosen sequential ramp for `theme`. */
+export function sequentialStops(
+	theme: RampTheme = 'light',
+	id: SequentialPaletteId = sequential.id
+): RGBA[] {
+	return (SEQUENTIAL_PALETTES[id] ?? SEQUENTIAL_PALETTES[DEFAULT_SEQUENTIAL_PALETTE])[theme];
+}
 
-/** Diverging voltage angle ramp (ColorBrewer BrBG): brown below the middle of
- * the case's angles, teal above, a near-white neutral between. Colour-blind
- * safe, and its hues are apart from the price ramp and the interface colours. */
+/** The chosen sequential ramp as a CSS gradient. */
+export function sequentialGradient(
+	theme: RampTheme = 'light',
+	id: SequentialPaletteId = sequential.id
+): string {
+	return cssGradient(sequentialStops(theme, id));
+}
+
+/** Nodal value colour (price, |V|, water velocity) at `t` in [0, 1]. */
+export const priceColor = (t: number, theme: RampTheme = 'light'): RGBA =>
+	ramp(sequentialStops(theme), t);
+/** The price ramp for CSS backgrounds. The provider sets `--tellegen-ramp` to the
+ * viewer's ramp for the current theme, so a legend drawn with this follows both;
+ * outside a provider it is the default light ramp. */
+export const priceGradient = `var(--tellegen-ramp, ${sequentialGradient('light', DEFAULT_SEQUENTIAL_PALETTE)})`;
+/** As `priceGradient`, falling back to the default dark ramp. */
+export const priceGradientDark = `var(--tellegen-ramp, ${sequentialGradient('dark', DEFAULT_SEQUENTIAL_PALETTE)})`;
+
+/** Diverging voltage angle ramp (ColorBrewer PRGn), the same pair of hues as
+ * the sensitivity ramp: emerald below the middle of the case's angles,
+ * amethyst above, a cool neutral between. Tellegen keeps one diverging scale,
+ * so emerald always means "below" and amethyst "above". Colour-blind safe, and
+ * apart from the interface cobalt and the line-limit amber and red. */
 const ANGLE_STOPS: RGBA[] = [
-	[140, 81, 10, 240],
-	[216, 179, 101, 235],
-	[236, 236, 230, 220],
-	[90, 180, 172, 235],
-	[1, 102, 94, 240]
+	[27, 120, 55, 240],
+	[127, 191, 123, 235],
+	[222, 226, 231, 220],
+	[194, 165, 207, 235],
+	[118, 42, 131, 240]
 ];
 
 export const angleColor = (t: number): RGBA => ramp(ANGLE_STOPS, t);
@@ -94,42 +209,19 @@ export function scalarColor(mode: DisplayMode, t: number, theme: RampTheme = 'li
 /** The legend gradient for `mode`, matching `scalarColor`. */
 export function scalarGradient(mode: DisplayMode, theme: RampTheme = 'light'): string {
 	return mode === 'demand'
-		? demandGradient
+		? demandGradientFor(theme)
 		: mode === 'angle'
 			? angleGradient
-			: theme === 'dark'
-				? priceGradientDark
-				: priceGradient;
+			: sequentialGradient(theme);
 }
 
-/** Sequential demand ramp: one green hue from pale to deep, more demand darker.
- * Lightness falls monotonically over a wide range, so each step survives every
- * kind of colour vision deficiency, and the hue stays apart from the price
- * ramp, the selection cobalt, the line-limit amber and red, and the blues and
- * yellows a host may use for its own marks. The palest step relies on the bus
- * outline against the light basemap. */
-const DEMAND_STOPS: RGBA[] = [
-	[165, 235, 183, 245],
-	[70, 196, 115, 245],
-	[19, 149, 78, 248],
-	[0, 103, 49, 250],
-	[2, 59, 27, 250]
-];
-
-/** The same green for a dark basemap, run the other way: more demand is
- * brighter. The dimmest step has 2.2:1 contrast against the dark basemap. */
-const DEMAND_STOPS_DARK: RGBA[] = [
-	[23, 85, 46, 245],
-	[30, 131, 71, 245],
-	[50, 179, 100, 248],
-	[75, 222, 129, 250],
-	[188, 255, 206, 250]
-];
-
-/** A bus with no demand: a neutral grey, apart from every green step. */
+/** A bus with no demand: an almost empty disc, so only its outline shows. Every
+ * ramp step is near opaque, so an empty mark stays apart from all of them, the
+ * pale and grey steps of every palette included. A trace of fill keeps it
+ * pickable. */
 export const DEMAND_NONE: Record<RampTheme, RGBA> = {
-	light: [178, 184, 192, 220],
-	dark: [92, 100, 110, 230]
+	light: [124, 132, 143, 28],
+	dark: [160, 168, 178, 28]
 };
 
 /** The nearest of 1, 2 and 5 times a power of ten, so a legend reads in round numbers. */
@@ -165,23 +257,34 @@ export function demandStepColor(
 	theme: RampTheme = 'light'
 ): RGBA {
 	if (!(value > 0)) return DEMAND_NONE[theme];
-	const stops = theme === 'dark' ? DEMAND_STOPS_DARK : DEMAND_STOPS;
+	const stops = sequentialStops(theme);
 	let step = 0;
 	while (step < edges.length && value >= edges[step]) step++;
 	return stops[edges.length === 0 ? 2 : Math.round((step * (stops.length - 1)) / edges.length)];
 }
 
-/** Demand colour for a fraction `t` of the demand domain, on a square-root
- * scale: bus demand is heavy tailed (a few large cities, many small towns),
- * and a linear scale would paint everything but the largest buses one hue. */
+/** Demand colour for a fraction `t` of the demand domain, on the chosen
+ * sequential ramp with a square-root scale: bus demand is heavy tailed (a few
+ * large cities, many small towns), and a linear scale would paint everything
+ * but the largest buses one hue. */
 export const demandColor = (t: number, theme: RampTheme = 'light'): RGBA =>
-	ramp(theme === 'dark' ? DEMAND_STOPS_DARK : DEMAND_STOPS, Math.sqrt(Math.max(0, t)));
+	ramp(sequentialStops(theme), Math.sqrt(Math.max(0, t)));
+
 /** The demand ramp as a CSS gradient whose stops sit where the square-root
  * scale puts them, so a legend bar reads linearly from its low to high label. */
-export const demandGradient = `linear-gradient(90deg, ${DEMAND_STOPS.map(
-	(s, i) =>
-		`rgb(${s[0]} ${s[1]} ${s[2]}) ${((i / (DEMAND_STOPS.length - 1)) ** 2 * 100).toFixed(2)}%`
-).join(', ')})`;
+export function demandGradientFor(
+	theme: RampTheme = 'light',
+	id: SequentialPaletteId = sequential.id
+): string {
+	const stops = sequentialStops(theme, id);
+	return `linear-gradient(90deg, ${stops
+		.map(
+			(s, i) => `rgb(${s[0]} ${s[1]} ${s[2]}) ${((i / (stops.length - 1)) ** 2 * 100).toFixed(2)}%`
+		)
+		.join(', ')})`;
+}
+/** The default light demand gradient. */
+export const demandGradient = demandGradientFor('light', DEFAULT_SEQUENTIAL_PALETTE);
 
 /** One colour stop of a legend bar: its colour and its place along the bar,
  * from 0 at the low end to 1 at the high end. */
@@ -194,16 +297,7 @@ export interface ColorStop {
  * puts them, so a legend drawn from them matches the map. The demand stops
  * sit on its square-root scale, as in `demandGradient`. */
 export function scalarStops(mode: DisplayMode, theme: RampTheme = 'light'): ColorStop[] {
-	const stops =
-		mode === 'demand'
-			? theme === 'dark'
-				? DEMAND_STOPS_DARK
-				: DEMAND_STOPS
-			: mode === 'angle'
-				? ANGLE_STOPS
-				: theme === 'dark'
-					? PRICE_STOPS_DARK
-					: PRICE_STOPS;
+	const stops = mode === 'angle' ? ANGLE_STOPS : sequentialStops(theme);
 	const last = stops.length - 1;
 	return stops.map((color, i) => ({
 		offset: mode === 'demand' ? (i / last) ** 2 : i / last,
@@ -253,10 +347,9 @@ export function scalarDomain(mode: DisplayMode, values: number[]): { lo: number;
 	return { lo: mid - span / 2, hi: mid + span / 2 };
 }
 
-/** Diverging sensitivity ramp: green (nodal value falls per MW of demand) through
- * a paper-toned neutral to purple (price rises). The green/purple pair stays
- * legible under CVD and shares no hue with the warm nodal value ramp, so the two
- * modes cannot be confused. */
+/** Diverging sensitivity ramp (ColorBrewer PRGn): emerald (nodal value falls per
+ * MW of demand) through a cool neutral to amethyst (price rises). The pair stays
+ * legible under CVD, and matches the `--neg` and `--pos` interface tokens. */
 const SENS_STOPS: RGBA[] = [
 	[27, 120, 55, 240],
 	[127, 191, 123, 230],
@@ -381,8 +474,8 @@ export const LOADING_ATTENTION = 0.9;
 export const LOADING_AT_LIMIT = 1 - 1e-5;
 
 export const LOADING_BASE: RGBA = [124, 132, 143, 200];
-export const LOADING_AMBER: RGBA = [227, 160, 8, 240];
-export const LOADING_RED: RGBA = [215, 38, 30, 250];
+export const LOADING_AMBER: RGBA = [176, 120, 0, 240];
+export const LOADING_RED: RGBA = [179, 38, 30, 250];
 const LOADING_STOPS: [RGBA, number][] = [
 	[LOADING_BASE, 0],
 	[LOADING_BASE, LOADING_ATTENTION],

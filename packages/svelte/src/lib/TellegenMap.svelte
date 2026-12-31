@@ -4,6 +4,7 @@
 	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { tick, untrack } from 'svelte';
+	import { sequential } from './palette.svelte.js';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { Layer, LayerExtension, PickingInfo } from '@deck.gl/core';
 	import type { IconLayer, IconLayerProps, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
@@ -711,9 +712,10 @@
 		projectionCache?.segments === transfers ? projectionCache.screen : undefined
 	);
 	let flowTime = $state(0);
-	const moving = $derived(
-		!!projected?.arrows.length && !app.flowPaused && !prefersReducedMotion.current
-	);
+	/** Explanatory motion: the viewer's Motion setting and the system's
+	 * reduced-motion preference must both allow it. */
+	const animate = $derived(app.preferences.motion && !prefersReducedMotion.current);
+	const moving = $derived(!!projected?.arrows.length && !app.flowPaused && animate);
 	$effect(() => {
 		if (!moving) return;
 		let frame = requestAnimationFrame(advance);
@@ -1729,6 +1731,20 @@
 		});
 	}
 	/** A branch layer's props for `stroke`, and the values they depend on. */
+	/** After a solve, bus colours ease from the old operating point to the new
+	 * one, so the eye sees which prices moved. Off while a drag previews, where
+	 * colours must follow the pointer, and off without motion. */
+	const settle = $derived(
+		animate && !ctrl.previewing
+			? {
+					getFillColor: {
+						duration: 600,
+						easing: (t: number) => 1 - (1 - t) ** 3
+					}
+				}
+			: undefined
+	);
+
 	function strokeProps(stroke: (b: NetworkBranch) => LineStroke, depends: unknown[]) {
 		return {
 			getColor: (b: NetworkBranch) => stroke(b).color,
@@ -1798,7 +1814,7 @@
 					lineWidthUnits: 'pixels',
 					onClick: (info: PickingInfo) => selectEquipment(info, study.caseId, 'study', 'bus'),
 					updateTriggers: {
-						getFillColor: [study, d?.scalarMode, theme],
+						getFillColor: [study, d?.scalarMode, theme, sequential.id],
 						getRadius: [app.busSizing, study]
 					}
 				})
@@ -1864,9 +1880,10 @@
 					autoHighlight: true,
 					highlightColor: palette.highlightSoft,
 					onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'hosted', 'bus'),
+					transitions: settle,
 					updateTriggers: {
 						getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
-						getFillColor: [d, theme],
+						getFillColor: [d, theme, sequential.id],
 						getLineColor: [app.selectedBus, app.activeCaseId, theme],
 						getLineWidth: [app.selectedBus, app.activeCaseId]
 					}
@@ -1937,9 +1954,10 @@
 						autoHighlight: true,
 						highlightColor: palette.highlightSoft,
 						onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'local', 'bus'),
+						transitions: settle,
 						updateTriggers: {
 							getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
-							getFillColor: [d, theme],
+							getFillColor: [d, theme, sequential.id],
 							getLineColor: [app.selectedBus, app.activeLocalId, theme],
 							getLineWidth: [app.selectedBus, app.activeLocalId]
 						}
@@ -2615,7 +2633,13 @@
 			{#if waterTip}<WaterTooltip tooltip={waterTip} />{/if}
 			{#if selectedBusCue}
 				{#key selectedBusCue.key}
-					<div class="selected-bus-cue" bind:this={selectedCueEl} aria-hidden="true"></div>
+					<div class="selected-bus-cue" bind:this={selectedCueEl} aria-hidden="true">
+						{#if ctrl.priceField && animate}
+							<!-- A sensitivity is a disturbance spreading out from this bus: two
+							     rings say so once, as the field appears, and then rest. -->
+							<span class="ripple"></span><span class="ripple late"></span>
+						{/if}
+					</div>
 				{/key}
 			{/if}
 			{#if selectedBranchCue}
@@ -2709,7 +2733,7 @@
 		z-index: var(--z-map-mark);
 		pointer-events: none;
 		fill: var(--ink);
-		stroke: var(--paper);
+		stroke: var(--panel);
 		stroke-linejoin: round;
 		stroke-width: 1.5px;
 		paint-order: stroke;
@@ -2763,7 +2787,7 @@
 
 	.multi-detail :global(.mc-term) {
 		fill: var(--ink);
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-size: 12px;
 	}
 
@@ -2776,7 +2800,7 @@
 
 	.short-line {
 		fill: var(--accent);
-		stroke: var(--paper);
+		stroke: var(--panel);
 		stroke-width: 2px;
 	}
 	.short-line line {
@@ -2801,6 +2825,28 @@
 		stroke: rgb(var(--accent-rgb) / 0.92);
 		stroke-width: 3;
 		animation: selected-branch-line-pop 320ms var(--ease-out);
+	}
+
+	.ripple {
+		position: absolute;
+		inset: -2px;
+		border: 1.5px solid var(--accent);
+		border-radius: 999px;
+		opacity: 0;
+		animation: sensitivity-ripple 1.4s var(--ease-settle) both;
+	}
+	.ripple.late {
+		animation-delay: 0.22s;
+	}
+	@keyframes sensitivity-ripple {
+		0% {
+			opacity: 0.7;
+			transform: scale(1);
+		}
+		100% {
+			opacity: 0;
+			transform: scale(9);
+		}
 	}
 
 	@keyframes selected-bus-pop {
@@ -2856,11 +2902,11 @@
 		background: var(--panel);
 		border: 1px solid var(--accent);
 		border-radius: var(--radius-control);
-		color: var(--text-accent);
+		color: var(--accent);
 		font-family: inherit;
 		font-size: 12px;
 		cursor: pointer;
-		box-shadow: var(--elev-cue);
+		box-shadow: var(--elev-1);
 	}
 
 	@media (max-width: 420px) {
@@ -2947,7 +2993,7 @@
 		box-shadow: none;
 	}
 	.map :global(.maplibregl-ctrl-group button:focus-visible) {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: -2px;
 		border-radius: var(--radius-control);
 	}
@@ -2984,7 +3030,7 @@
 		min-width: 0;
 		max-width: calc(100vw - 96px);
 		box-sizing: border-box;
-		background: rgb(var(--paper-rgb) / 0.85);
+		background: rgb(var(--panel-rgb) / 0.85);
 		border-radius: var(--radius-control);
 		color: var(--text-secondary);
 		font: 12px / 20px var(--font-sans);
@@ -3078,6 +3124,9 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		.ripple {
+			display: none;
+		}
 		.selected-bus-cue,
 		.selected-branch-halo,
 		.selected-branch-line {

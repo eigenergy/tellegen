@@ -413,8 +413,8 @@
 	button {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 5px 7px;
 	}
@@ -440,7 +440,7 @@
 	table {
 		width: 100%;
 		border-collapse: collapse;
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 	th,
 	td {
@@ -483,7 +483,7 @@
 		margin: 8px 0;
 	}
 	dl {
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 	dl div {
 		padding: 4px 0;

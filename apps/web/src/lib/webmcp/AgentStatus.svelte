@@ -128,7 +128,7 @@
 		background: var(--surface-hover);
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
 	.who {
@@ -153,13 +153,13 @@
 		color: var(--text-secondary);
 	}
 	.time {
-		font: var(--fs-label)/1 var(--font-mono);
+		font: var(--fs-label)/1 var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
 	.failed .who,
 	.failed .summary {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	@container activity (max-width: 445px) {
 		.detail {

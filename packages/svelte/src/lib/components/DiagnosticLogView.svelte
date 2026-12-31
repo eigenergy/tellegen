@@ -107,8 +107,8 @@
 
 <style>
 	.log {
-		font: var(--fs-meta, 12px) / 1.45 var(--font-display);
-		color: var(--text-primary, var(--ink));
+		font: var(--fs-label, 12px) / 1.45 var(--font-sans);
+		color: var(--ink, var(--ink));
 	}
 	.toolbar {
 		display: flex;
@@ -127,7 +127,7 @@
 	button {
 		font: inherit;
 		color: var(--ink);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		background: transparent;
 		padding: 3px 8px;
 		border-radius: var(--radius-control);
@@ -138,10 +138,10 @@
 	}
 	button[aria-pressed='true'] {
 		background: var(--accent-soft);
-		border-color: var(--border-strong, var(--line));
+		border-color: var(--border-strong, var(--border-strong));
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.n {
@@ -157,7 +157,7 @@
 		gap: 6px;
 		align-items: baseline;
 		margin: 0 0 4px;
-		font: 600 var(--fs-meta, 12px) / 1.4 var(--font-display);
+		font: 600 var(--fs-label, 12px) / 1.4 var(--font-sans);
 	}
 	.subject {
 		font-weight: 400;

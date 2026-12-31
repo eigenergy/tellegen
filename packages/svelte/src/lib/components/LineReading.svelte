@@ -184,11 +184,11 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.warning {
-		--mark: var(--text-warning);
+		--mark: var(--caution-text);
 	}
 	.at-limit,
 	.violation {
-		--mark: var(--text-danger);
+		--mark: var(--alarm);
 	}
 	div {
 		display: flex;
@@ -232,7 +232,7 @@
 		width: 2px;
 		margin-left: -1px;
 		background: var(--ink);
-		box-shadow: 0 0 0 1px var(--paper);
+		box-shadow: 0 0 0 1px var(--panel);
 	}
 	.ends {
 		color: var(--text-secondary);

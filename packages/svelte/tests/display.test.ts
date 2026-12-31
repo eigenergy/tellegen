@@ -64,7 +64,7 @@ describe('legend gradients', () => {
 		const options = displayMetaFor(solved);
 		const price = options.find((o) => o.mode === 'price')?.gradient;
 		const voltage = options.find((o) => o.mode === 'voltage')?.gradient;
-		expect(voltage).toMatch(/^var\(--tellegen-price-ramp, /);
+		expect(voltage).toMatch(/^var\(--tellegen-ramp, /);
 		expect(voltage).toBe(price);
 	});
 });

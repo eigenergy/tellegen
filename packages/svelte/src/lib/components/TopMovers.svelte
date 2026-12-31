@@ -33,7 +33,7 @@
 
 	caption {
 		text-align: left;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		margin-bottom: var(--space-2xs);
 	}
 

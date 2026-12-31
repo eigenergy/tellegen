@@ -128,12 +128,12 @@
 	button {
 		padding: 4px 8px;
 		color: var(--ink);
-		background: var(--surface-control);
-		border: 1px solid var(--line);
+		background: var(--raised);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		font: inherit;
 	}
 	[role='alert'] {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 </style>

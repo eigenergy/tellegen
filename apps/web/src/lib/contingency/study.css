@@ -21,7 +21,7 @@
 .outage p,
 .outage dt {
 	margin: 0;
-	color: var(--ink-dim);
+	color: var(--text-secondary);
 }
 .outage .subject strong {
 	font-size: 14px;
@@ -59,13 +59,13 @@
 	display: grid;
 	gap: 3px;
 	min-width: 0;
-	color: var(--ink-dim);
+	color: var(--text-secondary);
 }
 .outage :where(button, select, input) {
 	font: inherit;
 	color: var(--ink);
 	background: var(--raised);
-	border: 1px solid var(--line);
+	border: 1px solid var(--border-strong);
 	border-radius: 5px;
 	min-width: 0;
 	padding: 6px 8px;
@@ -148,7 +148,7 @@
 	padding-block: 2px 4px;
 }
 .outage .event-head > span {
-	color: var(--ink-dim);
+	color: var(--text-secondary);
 	font-size: 12px;
 }
 .outage .event-head :not(:first-child),
@@ -177,16 +177,16 @@
 }
 .outage .event .index {
 	min-width: 1.6em;
-	color: var(--ink-dim);
+	color: var(--text-secondary);
 	font-weight: 400;
 }
 .outage .event .wide {
 	grid-column: 1 / -1;
 	padding-left: calc(1.6em + 8px);
-	color: var(--ink-dim);
+	color: var(--text-secondary);
 }
 .outage .event .wide.warn {
-	color: var(--text-warning);
+	color: var(--caution-text);
 }
 .outage .link {
 	padding: 2px 0;
@@ -202,7 +202,7 @@
 	text-underline-offset: 2px;
 }
 .outage :where(.link, .plain) .ends {
-	color: var(--ink-dim);
+	color: var(--text-secondary);
 }
 .outage :where(.link, .plain).cell {
 	display: grid;
@@ -265,11 +265,11 @@
 	gap: 1px;
 }
 .outage .warn {
-	color: var(--text-warning);
+	color: var(--caution-text);
 }
 .outage .danger,
 .outage [role='alert'] {
-	color: var(--text-danger);
+	color: var(--alarm);
 }
 @container (max-width:265px) {
 	.outage :where(.pair, .counts) {

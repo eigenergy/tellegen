@@ -32,7 +32,10 @@
 <style>
 	h2 {
 		margin: 0 0 6px;
+		font-family: var(--font-wide);
 		font-size: var(--fs-heading);
+		font-weight: 600;
+		line-height: var(--lh-snug);
 		font-weight: 600;
 	}
 
@@ -46,7 +49,7 @@
 		flex-wrap: wrap;
 		gap: 6px 20px;
 		margin: 0 0 16px;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 	}
 
 	dl div {

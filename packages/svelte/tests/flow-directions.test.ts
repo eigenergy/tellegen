@@ -20,7 +20,7 @@ const project = ([x]: number[]) => ({ x: x * 40, y: 10 });
 
 it('uses electrical direction even on a reversed path and places the label on a real segment', () => {
 	const segments = transferSegments(network, [flow], true, 11);
-	expect(segments).toEqual([{ a: [1, 0], b: [5, 0], label: '30 MW' }]);
+	expect(segments).toEqual([{ a: [1, 0], b: [5, 0], label: '30 MW', rate: 1 }]);
 	expect(transferPath(projectTransfers(segments, project, 0, 600, 300).arrows)).toMatch(
 		/^M128 10L/
 	);
@@ -124,4 +124,15 @@ it('keeps an arrow in phase when a neighbouring line leaves the viewport', () =>
 	const narrow = projectTransfers(segments, project, 0, 200, 300);
 	expect(narrow.arrows).toHaveLength(1);
 	expect(transferPath(narrow.arrows, 800)).toBe(transferPath(wide.arrows.slice(1), 800));
+});
+
+it('moves arrows faster on lines that carry more power', () => {
+	const light = { ...branch, id: 12 };
+	const segments = transferSegments(
+		{ ...network, branches: [branch, light] },
+		[flow, { ...flow, branch: 12, mw: 7.5 }],
+		true,
+		null
+	);
+	expect(segments.map((s) => s.rate)).toEqual([1.6, 1]);
 });
