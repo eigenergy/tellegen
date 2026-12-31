@@ -1,5 +1,13 @@
 # @tellegen/svelte
 
+## 0.12.5
+
+### Patch Changes
+
+- [#784](https://github.com/eigenergy/tellegen/pull/784) [`d815567`](https://github.com/eigenergy/tellegen/commit/d81556742e3a88b6c54bab0084674ba2bc16a704) Thanks [@samtalki](https://github.com/samtalki)! - The synthetic generation note in the Learn more panel explains when validation removes capacitor banks.
+- Updated dependencies [[`f3fe0b2`](https://github.com/eigenergy/tellegen/commit/f3fe0b27fc91ca52bdd5f6efd78d2777fe3c4d67), [`f131dc2`](https://github.com/eigenergy/tellegen/commit/f131dc2b8d29640c5a8f33fa7cd6d6fa83a81226)]:
+  - @tellegen/engine@0.12.5
+
 ## 0.12.4
 
 ### Patch Changes
