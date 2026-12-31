@@ -180,6 +180,13 @@ describe('demand encoding', () => {
 		expect(demandSteps([0, 0])).toEqual([]);
 	});
 
+	it('draws no demand as an empty mark, apart from every step of every palette', () => {
+		for (const id of SEQUENTIAL_PALETTE_IDS)
+			for (const theme of ['light', 'dark'] as const)
+				for (const stop of sequentialStops(theme, id))
+					expect(stop[3] - DEMAND_NONE[theme][3]).toBeGreaterThan(150);
+	});
+
 	it('greys a bus with no demand and steps the rest from the ends of the ramp', () => {
 		const edges = [10, 20, 50, 100];
 		for (const theme of ['light', 'dark'] as const) {

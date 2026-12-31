@@ -329,7 +329,7 @@
 				</button>
 				{#if trail[depth] === key}
 					<div
-						class="list glass"
+						class={['list', 'glass', { nesting: trail.length > depth + 1 }]}
 						role="menu"
 						aria-label={item.label}
 						data-depth={depth + 1}
@@ -420,7 +420,13 @@
 				{menu.label}
 			</button>
 			{#if open === menu.id}
-				<div class="list glass" role="menu" aria-label={menu.label} data-depth={0} use:placeMenu>
+				<div
+					class={['list', 'glass', { nesting: trail.length > 0 }]}
+					role="menu"
+					aria-label={menu.label}
+					data-depth={0}
+					use:placeMenu
+				>
 					{@render rows(menu.items, 0)}
 				</div>
 			{/if}

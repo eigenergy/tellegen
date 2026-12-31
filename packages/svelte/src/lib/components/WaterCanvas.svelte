@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FONT_NARROW } from '../fonts.js';
+	import { labelFont } from '../label-font.svelte.js';
 	import WaterTooltip from './WaterTooltip.svelte';
 	/** The water diagram (experimental): the network in its own drawing or a
 	 * generated layout, with tank, reservoir, pump, and valve symbols, labels,
@@ -1129,7 +1129,7 @@
 				getPixelOffset: [8, 0],
 				getTextAnchor: 'start',
 				getAlignmentBaseline: 'center',
-				fontFamily: FONT_NARROW,
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 3,
 				outlineColor: paper,
@@ -1150,7 +1150,7 @@
 				},
 				getTextAnchor: 'middle',
 				getAlignmentBaseline: 'center',
-				fontFamily: FONT_NARROW,
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 4,
 				outlineColor: paper,
@@ -1168,7 +1168,7 @@
 				getPixelOffset: (n) => [0, n.kind === 'junction' ? -11 : -18],
 				getTextAnchor: 'middle',
 				getAlignmentBaseline: 'bottom',
-				fontFamily: FONT_NARROW,
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 2,
 				outlineColor: paper,
@@ -1194,7 +1194,7 @@
 				getTextAnchor: (l) => (-l.dir[1] > 0.5 ? 'start' : -l.dir[1] < -0.5 ? 'end' : 'middle'),
 				getAlignmentBaseline: (l) =>
 					l.dir[0] > 0.5 ? 'top' : l.dir[0] < -0.5 ? 'bottom' : 'center',
-				fontFamily: FONT_NARROW,
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 2,
 				outlineColor: paper,

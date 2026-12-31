@@ -215,10 +215,13 @@ export function scalarGradient(mode: DisplayMode, theme: RampTheme = 'light'): s
 			: sequentialGradient(theme);
 }
 
-/** A bus with no demand: a neutral grey, apart from the ramp's coloured steps. */
+/** A bus with no demand: an almost empty disc, so only its outline shows. Every
+ * ramp step is near opaque, so an empty mark stays apart from all of them, the
+ * pale and grey steps of every palette included. A trace of fill keeps it
+ * pickable. */
 export const DEMAND_NONE: Record<RampTheme, RGBA> = {
-	light: [178, 184, 192, 220],
-	dark: [92, 100, 110, 230]
+	light: [124, 132, 143, 28],
+	dark: [160, 168, 178, 28]
 };
 
 /** The nearest of 1, 2 and 5 times a power of ten, so a legend reads in round numbers. */

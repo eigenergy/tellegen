@@ -14,7 +14,8 @@ import {
 	type VoltageLegend
 } from '../../diagram/index.js';
 import { morphLayers, type DeckKit } from './layers.js';
-import { ACCENT, LABEL_FONT, type SchematicPalette, alpha, stateInk } from './palette.js';
+import { ACCENT, type SchematicPalette, alpha, stateInk } from './palette.js';
+import { labelFont } from '../../label-font.svelte.js';
 
 /** Voltage tier colours as light-to-dark ramps (dark, mid, light). The three hues pass the
  * all-pairs colour-vision check against each other and against the warning, violation and
@@ -728,7 +729,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 				m.kind === 'low' ? palette.levels.mv : m.kind === 'high' ? palette.danger : palette.muted,
 			getSize: 18,
 			getPixelOffset: [-8, -10],
-			fontFamily: LABEL_FONT,
+			fontFamily: labelFont(),
 			background: true,
 			getBackgroundColor: alpha(palette.paper, 230),
 			backgroundPadding: [2, 0],
@@ -811,7 +812,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 						background: true,
 						getBackgroundColor: palette.paper,
 						backgroundPadding: [3, 2],
-						fontFamily: LABEL_FONT,
+						fontFamily: labelFont(),
 						characterSet: 'auto',
 						pickable: true
 					})
@@ -833,7 +834,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 			background: true,
 			getBackgroundColor: palette.paper,
 			backgroundPadding: [4, 2],
-			fontFamily: LABEL_FONT,
+			fontFamily: labelFont(),
 			characterSet: 'auto'
 		})
 	];
