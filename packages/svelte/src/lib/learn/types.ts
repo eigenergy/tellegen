@@ -44,6 +44,17 @@ export interface LearnSensitivity {
 	unit: string;
 }
 
+/** A symbol or sensitivity with its typeset HTML, to show outside the note: in a
+ * popover, a tooltip or a field's help. */
+export interface LearnTerm {
+	id: string;
+	/** The symbol, KaTeX HTML from the note's typeset math. */
+	html: string;
+	meaning: string;
+	/** Its unit; omitted for a count, an index or a set. */
+	unit?: string;
+}
+
 /** Typeset HTML keyed by TeX source: display equations and inline symbols. */
 export interface RenderedMath {
 	display: Record<string, string>;
