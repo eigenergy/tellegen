@@ -580,6 +580,15 @@ endpoints ship disabled and answer 403 unless `TELLEGEN_SERVER_COMPUTE=1`
 - `GET /api/cases/{id}/case` — the portable PowerIO module the browser engine consumes.
 - `GET /api/cases/{id}/network` — the map view (buses, branches, coordinates).
 - `GET /api/cases/{id}/solution` — the cached base DC OPF solution, computed once at startup.
+- `GET /api/cases/{id}/snapshot` — the base module, problem, solution and display data for a saved study.
+
+Request `application/json` to receive a complete case or snapshot. For a
+balanced case, the Svelte client can also ask the server to reuse branch
+paths from the map or module text from the open case. The server only omits
+bytes the client can reconstruct exactly. The client checks the content ID
+of each restored module before using it. This works with both compact and
+indented PowerIO JSON. If the client and server do not share a compatible
+format, the server sends the full JSON.
 
 Case summaries report canonical PowerIO row counts as `n_bus`/`n_branch` and
 rendered, three-winding-lowered counts as
