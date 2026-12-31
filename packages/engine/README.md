@@ -165,6 +165,13 @@ the nonlinear solver’s physical checks and establishes local feasibility.
 See the [AC OPF asset and release instructions](https://eigenergy.github.io/tellegen/deployment.html#release-architecture-separate-ac-opf-download)
 for the required license, source information, and checksum.
 
+For a full iteration stream, call `solveAcOpfModuleControlled` with
+`{ everyIteration: true, onProgress }`. The current WASI download sends
+every iteration in this mode. The default progress interval is 100 ms.
+Older downloads may still throttle or omit progress. Save iteration events
+as they arrive, since an error or abort can leave the caller without a final
+response. A checkpoint represents a physical point and can lag the trace.
+
 Probe calls accept an optional third `AbortSignal` argument. Abort it when the
 owning view is disposed; a cancelled probe returns `false` and terminates its
 worker. Pass the cancellation signal as the third argument to `solveAcOpfModule`.

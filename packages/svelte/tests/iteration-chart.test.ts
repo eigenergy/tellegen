@@ -2,6 +2,7 @@ import { render } from 'svelte/server';
 import { expect, it } from 'vitest';
 import { appendIteration } from '../src/lib/iteration-trace.js';
 import IterationChart from '../src/lib/components/IterationChart.svelte';
+import IterationInspector from '../src/lib/components/IterationInspector.svelte';
 import Sparkline from '../src/lib/Sparkline.svelte';
 
 it('positions reports at the iterations they represent and clips at the solver tolerance', () => {
@@ -68,4 +69,40 @@ it('bounds independent snapshots and preserves formulation-specific fields', () 
 	expect(first[0].gap).toBe(5);
 	expect(next.map((s) => s.gap)).toEqual([0]);
 	expect(() => appendIteration(first, first[0], 0)).toThrow(RangeError);
+});
+
+it('opens a bounded view of the last report and identifies the terminal outcome', () => {
+	const samples = Array.from({ length: 10000 }, (_, iter) => ({
+		iter,
+		inf_pr: 1,
+		objective: -iter
+	}));
+	const trace = { samples, outcome: 'cancelled' as const, constraintTolerance: 1e-8 };
+	const html = render(IterationInspector, { props: { trace } }).body;
+	expect(html).toContain('cancelled');
+	expect(html).toContain('from iteration 9904 to 9999');
+	expect(html).toContain('-9999');
+	expect(html).not.toContain('Live infeasibility');
+	expect(html).toContain('Download trace');
+	expect(html.length).toBeLessThan(10000);
+});
+
+it('separates attempts even if the solver phase is unchanged', () => {
+	const iterations = ['base solve', 'retry'].map((attempt, iter) => ({ iter, attempt, inf_pr: 1 }));
+	const html = render(IterationChart, { props: { iterations } }).body;
+	expect(html).toContain('retry · Regular');
+	expect(html.match(/<circle/g)).toHaveLength(2);
+	expect(html).not.toContain('<polyline');
+});
+
+it('reports a shortfall when a legacy solve has a higher iteration total', () => {
+	const trace = {
+		samples: [{ iter: 1, inf_pr: 1 }],
+		outcome: 'solved' as const,
+		constraintTolerance: 1e-8,
+		totalIterations: 15
+	};
+	const html = render(IterationInspector, { props: { trace } }).body;
+	expect(html).toContain('15 iterations');
+	expect(html).toMatch(/1\s+report received/);
 });

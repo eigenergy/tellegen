@@ -126,16 +126,38 @@ describe("controlled AC OPF", () => {
     expect(canUseLegacyAcOpf({ solver: { max_iterations: 2 } })).toBe(false);
   });
 
-  it("streams progress, then resolves with the solution", async () => {
+  it("delivers queued iterations before reporting a worker crash", async () => {
+    const worker = new FakeWorker();
+    const seen: number[] = [];
+    const pending = solveAcOpfModuleControlled("/acopf.wasm", "{}", {
+      workerFactory: () => worker,
+      everyIteration: true,
+      onProgress: (event) => {
+        if (event.event === "iteration") seen.push(event.iteration);
+      },
+    });
+    for (const iteration of [1, 2]) {
+      worker.reply({ type: "progress", event: {
+        event: "iteration", iteration, restoration: false, elapsed_s: 0.01,
+        objective: 10, barrier: 0.01, primal_infeasibility: 1, dual_infeasibility: 2,
+      } });
+    }
+    worker.onerror?.({} as ErrorEvent);
+    await expect(pending).rejects.toThrow("AC OPF worker failed");
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it.each([false, true])("streams progress (every iteration: %s)", async (everyIteration) => {
     const worker = new FakeWorker();
     const events: string[] = [];
     const edits = { deltas: { 2: 10 }, rates: { 3: 5 } };
     const pending = solveAcOpfModuleControlled("/acopf.wasm", "{}", {
       workerFactory: () => worker,
       edits,
+      everyIteration,
       onProgress: (event) => events.push(event.event),
     });
-    expect(worker.request).toMatchObject({ type: "solve", progress: true });
+    expect(worker.request).toMatchObject({ type: "solve", progress: true, everyIteration });
     expect(worker.request?.type === "solve" && JSON.parse(worker.request.requestJson).edits).toEqual(edits);
     worker.reply({ type: "progress", event: { event: "phase", label: "base solve" } });
     worker.reply({ type: "progress", event: { event: "checkpoint", point } });

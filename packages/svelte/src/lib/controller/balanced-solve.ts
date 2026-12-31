@@ -412,6 +412,7 @@ export class BalancedSolveActions {
 		c.settings.explicitRun = null;
 		c.settings.stoppedEdit = undefined;
 		c.acOpfStopped = null;
+		c.acOpfTrace = null;
 		c.acOpfProgress = null;
 		this.host.app.error = null;
 		c.solving = true;

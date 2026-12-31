@@ -5,14 +5,28 @@ export interface IterationSample {
 	iter: number;
 	inf_pr: number;
 	phase?: string;
+	attempt?: string;
 	inf_du?: number;
 	objective?: number;
 	barrier?: number;
 	elapsed_s?: number;
 }
 
+/** One completed solver invocation, separate from the accepted physical solution. */
+export interface IterationTrace {
+	readonly samples: readonly IterationSample[];
+	readonly constraintTolerance: number;
+	readonly totalIterations?: number;
+	readonly outcome: 'solved' | 'failed' | 'cancelled' | 'time_limit' | 'iteration_limit';
+}
+
+/** Only the plot is bounded. Capture each report once and copy a window at repaint time. */
+export const LIVE_REPORTS = 96;
+
 /** Shared by balanced and multiconductor OPF events. */
-export function iterationSample(event: Extract<SolveEvent, { event: 'iteration' }>): IterationSample {
+export function iterationSample(
+	event: Extract<SolveEvent, { event: 'iteration' }>
+): IterationSample {
 	return {
 		iter: event.iteration,
 		inf_pr: event.primal_infeasibility,
@@ -28,7 +42,7 @@ export function iterationSample(event: Extract<SolveEvent, { event: 'iteration' 
 export function appendIteration<T extends IterationSample>(
 	history: readonly T[],
 	report: T,
-	capacity = 96
+	capacity = LIVE_REPORTS
 ): T[] {
 	if (!Number.isSafeInteger(capacity) || capacity < 1) {
 		throw new RangeError('Iteration capacity must be a positive integer');
@@ -46,8 +60,8 @@ export function iterationPlot(
 	tolerance: number | undefined,
 	metric: 'inf_pr' | 'inf_du'
 ) {
-	const live = tolerance !== undefined && Number.isFinite(tolerance) && tolerance > 0;
-	const floor = live ? tolerance : 1e-9;
+	const hasTolerance = tolerance !== undefined && Number.isFinite(tolerance) && tolerance > 0;
+	const floor = hasTolerance ? tolerance : 1e-9;
 	const bottom = Math.log10(floor);
 	let top = Math.max(0, Math.floor(bottom) + 1);
 	let ordered = true;
@@ -69,13 +83,19 @@ export function iterationPlot(
 	const first = ordered ? (samples[0]?.iter ?? 0) : 1;
 	const last = ordered ? (samples.at(-1)?.iter ?? 0) : samples.length;
 	const { left, right, top: yMin, bottom: yMax } = plotBounds;
+	const xAt = (i: number) => {
+		const at = ordered ? samples[i].iter : i + 1;
+		return left + ((at - first) / Math.max(1, last - first)) * (right - left);
+	};
 	const segments: Segment[] = [];
 	let segment: Segment | undefined;
 	const phases: { name: string; x: number; at: number }[] = [];
 	for (const [i, sample] of samples.entries()) {
 		const at = ordered ? sample.iter : i + 1;
-		const x = left + ((at - first) / Math.max(1, last - first)) * (right - left);
-		const phase = sample.phase || 'Regular';
+		const x = xAt(i);
+		const name = sample.phase || 'Regular';
+		const phase =
+			sample.attempt && sample.attempt !== 'base solve' ? `${sample.attempt} · ${name}` : name;
 		if (phase !== phases.at(-1)?.name) {
 			phases.push({ name: phase, x, at });
 			segment = undefined;
@@ -92,5 +112,5 @@ export function iterationPlot(
 		}
 		segment.points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
 	}
-	return { live, first, last, ordered, top, floor, segments, phases };
+	return { hasTolerance, xAt, first, last, ordered, top, floor, segments, phases };
 }

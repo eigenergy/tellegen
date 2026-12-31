@@ -4,24 +4,30 @@
 	let {
 		iterations,
 		constraintTolerance,
+		live,
+		selectedIndex,
 		metric = 'inf_pr'
 	}: {
 		iterations: readonly IterationSample[];
 		constraintTolerance?: number;
+		live?: boolean;
+		selectedIndex?: number;
 		metric?: 'inf_pr' | 'inf_du';
 	} = $props();
 
-	const { live, first, last, ordered, top, floor, segments, phases } = $derived(
+	const { hasTolerance, first, last, ordered, top, floor, segments, phases, xAt } = $derived(
 		iterationPlot(iterations, constraintTolerance, metric)
 	);
+	const streaming = $derived(live ?? hasTolerance);
+	const cursor = $derived(selectedIndex === undefined ? undefined : iterations[selectedIndex]);
 	const axis = $derived(ordered ? 'iteration' : 'report');
 	const quantity = $derived(
-		metric === 'inf_du' ? 'Dual infeasibility' : live ? 'Infeasibility' : 'Error'
+		metric === 'inf_du' ? 'Dual infeasibility' : hasTolerance ? 'Infeasibility' : 'Error'
 	);
 	const marked = $derived(phases.length > 1 || phases[0]?.name !== 'Regular');
 	const description = $derived(
-		live
-			? `Live ${quantity.toLowerCase()} from ${axis} ${first} to ${last}, ${metric === 'inf_pr' ? 'solver tolerance' : 'floor'} ${floor.toExponential()}`
+		hasTolerance
+			? `${streaming ? 'Live ' + quantity.toLowerCase() : quantity} from ${axis} ${first} to ${last}, ${metric === 'inf_pr' ? 'solver tolerance' : 'floor'} ${floor.toExponential()}`
 			: `${quantity} by ${axis}, ${iterations.length} ${axis}s`
 	);
 	const W = 300;
@@ -41,7 +47,7 @@
 		<line class="axis" x1={L} y1={B} x2={R} y2={B} />
 		<text class="label" x={L - 5} y={T + 4} text-anchor="end">{top ? `1e${top}` : '1'}</text>
 		<text class="label" x={L - 5} y={B + 4} text-anchor="end">
-			{live ? floor.toExponential() : '10⁻⁹'}
+			{hasTolerance ? floor.toExponential() : '10⁻⁹'}
 		</text>
 		<text class="label" x={L} y={H - 6} text-anchor="middle">{first}</text>
 		<text class="label" x={R} y={H - 6} text-anchor="end">{last}</text>
@@ -54,9 +60,16 @@
 			{#if segment.points.length === 1}
 				<circle cx={segment.x} cy={segment.y} r="2.3" />
 			{:else}
-				<polyline class={{ live }} points={segment.points.join(' ')} pathLength="1" />
+				<polyline
+					class={{ live: streaming || selectedIndex !== undefined }}
+					points={segment.points.join(' ')}
+					pathLength="1"
+				/>
 			{/if}
 		{/each}
+		{#if cursor && selectedIndex !== undefined}
+			<line class="cursor" x1={xAt(selectedIndex)} x2={xAt(selectedIndex)} y1={T} y2={B} />
+		{/if}
 	</svg>
 	{#if marked}
 		<div class="phases" aria-hidden="true">
@@ -71,6 +84,11 @@
 		width: 100%;
 		height: auto;
 		margin-bottom: var(--space-xs);
+	}
+
+	.cursor {
+		stroke: var(--accent, currentColor);
+		stroke-width: 1.5;
 	}
 
 	.transition {
@@ -106,14 +124,12 @@
 		stroke: var(--series-1, currentColor);
 		stroke-width: 1.8;
 		stroke-linejoin: round;
+	}
+
+	:global(.tellegen[data-motion]) polyline:not(.live) {
 		stroke-dasharray: 1;
 		stroke-dashoffset: 1;
 		animation: sparkline-draw var(--dur-slow, 0s) var(--ease-out, ease-out) forwards;
-	}
-
-	polyline.live {
-		animation: none;
-		stroke-dashoffset: 0;
 	}
 
 	@keyframes sparkline-draw {
@@ -122,13 +138,8 @@
 		}
 	}
 
-	:global(.tellegen:not([data-motion])) polyline {
-		animation: none;
-		stroke-dashoffset: 0;
-	}
-
 	@media (prefers-reduced-motion: reduce) {
-		polyline {
+		:global(.tellegen[data-motion]) polyline:not(.live) {
 			animation: none;
 			stroke-dashoffset: 0;
 		}

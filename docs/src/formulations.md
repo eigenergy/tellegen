@@ -1171,8 +1171,10 @@ The worker and compiled module are reused between calls. Each AC OPF run gets fr
 WebAssembly memory. Cancellation terminates the active worker, and the next
 call creates another. `releaseAcOpfWorker()` releases an idle worker.
 
-The worker receives phase changes, iteration updates up to ten times per
-second and a checkpoint every two seconds. Controlled solves with progress
+The viewer requests every iteration from the AC OPF worker. The worker
+also sends phase changes and a checkpoint every two seconds. The viewer
+refreshes the live plot at most ten times per second within an attempt.
+Controlled solves with progress
 enabled use WASI `fd_write` on virtual descriptor `0x7fff_fffe`. Older hosts
 can call the original entry point without installing a progress handler.
 Once a solver update reports at least one second of elapsed time, the
@@ -1185,8 +1187,17 @@ different problem. A dashed marker and a label show where each phase starts.
 The chart keeps earlier reports in the window and starts a separate line for
 each phase. If the iteration counter repeats or restarts, the horizontal axis
 shows report order. Missing or invalid residuals leave gaps. A new recovery
-attempt starts a fresh window. Live reports stay separate from the accepted
-result and its Details.
+attempt starts a fresh window.
+
+Open **AC OPF trace** after a solve to inspect reports from all attempts.
+Move the slider with the arrow keys or drag it to examine the values at a
+report. The cursor follows that report through the chart. The trace records
+the solver outcome separately from the accepted result, including when the
+solver fails or stops. **Download trace (JSON)** saves every received report.
+The case holds one trace in memory until the next calculation or case removal.
+Memory grows with the report count. Older AC OPF downloads can throttle the
+stream. When the solver supplies a larger iteration total, the inspector
+shows both counts.
 
 **Stop** terminates the worker immediately. The last reported
 iteration can be newer than the checkpoint. In that case the app shows

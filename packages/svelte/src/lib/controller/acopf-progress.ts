@@ -1,5 +1,14 @@
-import { solveAcOpfModuleControlled, type ResolvedSettings, type StoppedSolve } from '@tellegen/engine';
-import { appendIteration, iterationSample, type IterationSample } from '../iteration-trace.js';
+import {
+	solveAcOpfModuleControlled,
+	type ResolvedSettings,
+	type StoppedSolve
+} from '@tellegen/engine';
+import {
+	LIVE_REPORTS,
+	iterationSample,
+	type IterationSample,
+	type IterationTrace
+} from '../iteration-trace.js';
 import type { SolvableCase } from '../state.svelte.js';
 
 /** Live samples stay separate from the complete record of the displayed solution. */
@@ -32,7 +41,12 @@ export async function solveAcCasePoint(
 	let checkpoint: StoppedSolve | undefined;
 	let running = true;
 	let phase = 'Solving';
-	let samples: IterationSample[] = [];
+	const history: IterationSample[] = [];
+	let attempt: string | undefined;
+	let start = 0;
+	let nextPaint = 0;
+	let totalIterations: number | undefined;
+	let result: IterationTrace['outcome'] = 'failed';
 	// POUNCE's constraint tolerance, separate from the final power balance check.
 	const constraintTolerance = settings.effective.accuracy === 'tight' ? 1e-10 : 1e-8;
 	try {
@@ -40,6 +54,7 @@ export async function solveAcCasePoint(
 			signal,
 			settings: settings.effective,
 			edits: { deltas, rates },
+			everyIteration: !!c,
 			onProgress: c
 				? (event) => {
 						if (!running || sequence !== c.solveSeq || signal.aborted) return;
@@ -50,19 +65,26 @@ export async function solveAcCasePoint(
 								event.label === 'base solve'
 									? 'Solving'
 									: event.label.replace(/^recovery attempt (\d+)$/, 'Retrying (attempt $1)');
-							samples = [];
+							start = history.length;
+							attempt = event.label;
+							nextPaint = 0;
 							if (c.acOpfProgress) {
-								c.acOpfProgress = { ...c.acOpfProgress, phase, samples, primal: Number.NaN };
+								c.acOpfProgress = { ...c.acOpfProgress, phase, samples: [], primal: Number.NaN };
 							}
 						} else {
 							const primal = event.primal_infeasibility;
-							samples = appendIteration(samples, iterationSample(event));
+							const sample = iterationSample(event);
+							if (attempt) sample.attempt = attempt;
+							history.push(sample);
+							// Keep the hot path free of reactive writes between repaints.
+							if (event.elapsed_s + 1e-9 < nextPaint) return;
+							nextPaint = event.elapsed_s + 0.1;
 							c.acOpfProgress = {
 								phase: event.restoration ? 'Recovering feasibility' : phase,
 								iteration: event.iteration,
 								elapsed: event.elapsed_s,
 								primal,
-								samples,
+								samples: history.slice(Math.max(start, history.length - LIVE_REPORTS)),
 								constraintTolerance
 							};
 						}
@@ -70,19 +92,31 @@ export async function solveAcCasePoint(
 				: undefined
 		});
 		signal.throwIfAborted();
-		if (outcome.kind === 'solved') return outcome.response;
+		if (outcome.kind === 'solved') {
+			const counts = outcome.response.iterations;
+			if (counts && 'total_nlp_iterations' in counts) totalIterations = counts.total_nlp_iterations;
+			result = 'solved';
+			return outcome.response;
+		}
+		result = outcome.stopped.reason === 'requested' ? 'cancelled' : outcome.stopped.reason;
 		if (c && sequence === c.solveSeq) c.acOpfStopped = outcome.stopped;
 		throw new DOMException('AC OPF stopped', 'AbortError');
 	} finally {
 		running = false;
 		if (c && sequence === c.solveSeq) {
+			c.acOpfTrace = {
+				samples: history,
+				totalIterations,
+				constraintTolerance,
+				outcome: signal.aborted ? 'cancelled' : result
+			};
 			if (signal.aborted) {
 				const point = checkpoint ?? c.acOpfStopped;
-				const last = c.acOpfProgress;
+				const last = history.at(-1);
 				if (point) {
 					// Preserve the point's iteration and residual as a pair.
 					c.acOpfStopped = last
-						? { ...point, lastReport: { iteration: last.iteration, primal: last.primal } }
+						? { ...point, lastReport: { iteration: last.iter, primal: last.inf_pr } }
 						: point;
 				}
 			}

@@ -1798,6 +1798,7 @@ function applyCalculatedState(
 		c.settings.revision++;
 	}
 	c.acOpfStopped = c.acOpfProgress = null;
+	c.acOpfTrace = null;
 	c.settings.explicitRun = null;
 	c.settings.stoppedEdit = undefined;
 	c.formulation = prepared.formulation;

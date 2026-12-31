@@ -237,6 +237,7 @@ export default defineConfig({
   import {
     CaseFileMenu,
     IterationChart,
+    IterationInspector,
     type IterationSample,
     MenuBar,
     type MenuEntry,
@@ -293,6 +294,7 @@ export default defineConfig({
 <ComponentMenuBar {menus} />
 <IterationChart iterations={samples} constraintTolerance={1e-8} />
 <ComponentChart iterations={samples} />
+<IterationInspector trace={{ samples, constraintTolerance: 1e-8, outcome: "cancelled" }} />
 <TellegenViewer
   {...mapProps}
   caseFiles={false}

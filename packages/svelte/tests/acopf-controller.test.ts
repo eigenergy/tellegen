@@ -160,9 +160,46 @@ describe('AC OPF progress, stops and soft limits', () => {
 		});
 		await vi.waitFor(() => expect(c.solving).toBe(false));
 		expect(c.acOpfProgress).toBeNull();
+		expect(c.acOpfTrace).toMatchObject({
+			outcome: 'solved',
+			samples: [{ iter: 4, attempt: 'recovery attempt 1', objective: 10, inf_du: 2 }]
+		});
 		expect(c.solution?.limit_violations?.[0]).toMatchObject({ branch: 7, amount: 10 });
 		expect(c.solution?.objective).toBe(42);
 	});
+
+	it.each(['failed', 'time_limit', 'iteration_limit'] as const)(
+		'archives every report on %s without repainting for each event',
+		async (end) => {
+			const { ctrl, c } = host();
+			vi.mocked(solveAcOpfModuleControlled).mockImplementation(async (_, __, options) => {
+				expect(options?.everyIteration).toBe(true);
+				const send = options!.onProgress!;
+				send({ event: 'phase', label: 'base solve' });
+				for (let i = 1; i <= 500; i++) {
+					send({
+						event: 'iteration',
+						iteration: i,
+						restoration: i === 250,
+						objective: -i,
+						primal_infeasibility: 1 / i,
+						dual_infeasibility: 2 / i,
+						barrier: 0.01,
+						elapsed_s: i / 10000
+					});
+				}
+				expect(c.acOpfProgress?.iteration).toBe(1);
+				if (end === 'failed') throw new Error('worker failed');
+				return { kind: 'stopped', stopped: { ...point, reason: end } };
+			});
+			ctrl.runSolve(c, null);
+			await vi.waitFor(() => expect(c.acOpfTrace?.outcome).toBe(end));
+			expect(c.acOpfProgress).toBeNull();
+			expect(c.acOpfTrace?.samples).toHaveLength(500);
+			expect(c.acOpfTrace?.samples[249]).toMatchObject({ phase: 'Restoration', objective: -250 });
+			expect(c.acOpfTrace?.samples.at(-1)?.iter).toBe(500);
+		}
+	);
 
 	it.each(['stop', 'remove'])(
 		'discards the live window on %s and ignores late events',
@@ -224,6 +261,15 @@ describe('AC OPF progress, stops and soft limits', () => {
 				expect(c.acOpfStopped).toBeNull();
 			}
 			step(169);
+			if (end === 'stop') {
+				expect(c.acOpfTrace?.outcome).toBe('cancelled');
+				expect(c.acOpfTrace?.samples).toHaveLength(156);
+				expect(c.acOpfTrace?.samples[0].iter).toBe(1);
+				expect(c.acOpfTrace?.samples[150].phase).toBe('Restoration');
+				expect(c.acOpfTrace?.samples.at(-1)).toMatchObject({ iter: 165, attempt: 'recovery attempt 1' });
+			} else {
+				expect(c.acOpfTrace).toBeNull();
+			}
 			expect(c.acOpfProgress).toBeNull();
 			expect(c.iterations).toBe(accepted);
 			expect(c.solution?.objective).toBe(7);

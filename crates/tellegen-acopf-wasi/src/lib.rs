@@ -247,8 +247,8 @@ const CHECKPOINT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(
 
 /// Solve one canonical PowerIO module as nonlinear AC OPF, reporting
 /// progress on virtual WASI descriptor 0x7fff_fffe when
-/// `with_progress` is nonzero: every iteration event (at most ten a second),
-/// each phase, and a checkpoint with the current point every two seconds.
+/// `with_progress` is nonzero. Mode 2 sends every iteration, while mode 1
+/// throttles to ten per second. Both send each phase and a periodic checkpoint.
 ///
 /// Returns a `SolveOutcome` JSON object (`{"outcome": "solved", ...}` or
 /// `{"outcome": "stopped", ...}` for a solve its `solver` limits stopped) or
@@ -332,6 +332,9 @@ unsafe fn controlled(
             )
         }?;
         let mut control = tellegen::SolveControl::new();
+        if with_progress == 2 {
+            control = control.with_min_interval(std::time::Duration::ZERO);
+        }
         if with_progress != 0 {
             control = control
                 .with_checkpoints(CHECKPOINT_INTERVAL)
@@ -482,6 +485,25 @@ mod tests {
         assert_eq!(kinds[0], "phase");
         assert!(kinds.iter().any(|k| k == "iteration"), "{kinds:?}");
         assert!(kinds.iter().any(|k| k == "checkpoint"), "{kinds:?}");
+
+        events.borrow_mut().clear();
+        // SAFETY: both buffers remain live for the call.
+        let full = payload(unsafe {
+            tellegen_acopf_solve_controlled(
+                module.as_ptr(),
+                module.len(),
+                request.as_ptr(),
+                request.len(),
+                2,
+            )
+        });
+        let mut count = 0_u64;
+        for event in events.borrow().iter().filter(|e| e["event"] == "iteration") {
+            count += 1;
+            assert_eq!(event["iteration"], count);
+        }
+        assert!(count > 1);
+        assert_eq!(full["iterations"]["total_nlp_iterations"], count);
 
         // The host's zero stops the solve, which keeps its last point.
         HOST.with(|h| {

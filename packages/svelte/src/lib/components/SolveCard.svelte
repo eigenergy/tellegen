@@ -13,6 +13,7 @@
 		solutionLabel
 	} from '../diagram/verdict.js';
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
+	import IterationInspector from './IterationInspector.svelte';
 	import IterationChart from './IterationChart.svelte';
 	import LoadServiceDiagnosis from './LoadServiceDiagnosis.svelte';
 	import { stoppedWords } from '../controller/acopf-progress.js';
@@ -195,6 +196,11 @@
 			<button type="button" class="text" onclick={() => ctrl.retryAcOpf(active)}>
 				Run again
 			</button>
+		{/if}
+		{#if !saved && active && !active.solving && active.acOpfTrace}
+			{#key active.acOpfTrace}
+				<IterationInspector label="AC OPF" trace={active.acOpfTrace} />
+			{/key}
 		{/if}
 		{#if violations}
 			<div class="violations" role="group" aria-label="Limit violations">
