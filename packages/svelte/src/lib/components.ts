@@ -1,3 +1,6 @@
+export { default as IterationInspector } from './components/IterationInspector.svelte';
+export { default as IterationChart } from './components/IterationChart.svelte';
+export { appendIteration, iterationSample, type IterationSample, type IterationTrace } from './iteration-trace.js';
 export { default as ModelDetails } from './components/ModelDetails.svelte';
 export { default as AppFooter } from './components/AppFooter.svelte';
 export { default as NotificationCenter } from './components/NotificationCenter.svelte';

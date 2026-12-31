@@ -1,5 +1,13 @@
 # @tellegen/svelte
 
+## 0.12.7
+
+### Patch Changes
+
+- [#790](https://github.com/eigenergy/tellegen/pull/790) [`c93c851`](https://github.com/eigenergy/tellegen/commit/c93c85165aed566f064df3742e9f96fe1df3ec7a) Thanks [@samtalki](https://github.com/samtalki)! - A host can open Learn more on a note from its own control: `getLearnMore().show(id)` opens the panel on that note, even with no grid open, and moves focus to the panel's title. The note stays in the panel until the panel closes. `noteTerm(note, id)` gives one symbol or sensitivity of a loaded note with its typeset HTML, meaning and unit, as the note's popover shows them, for a host's own popover or field help.
+
+- [#794](https://github.com/eigenergy/tellegen/pull/794) [`026ede6`](https://github.com/eigenergy/tellegen/commit/026ede62591e9981633315916f749625e2f12422) Thanks [@samtalki](https://github.com/samtalki)! - A Learn more symbol button's name now starts with the symbol as it shows on screen, then its meaning and unit, as in "Ec: Yearly electricity demand of country c, TWh". Speech input can name the button by what it shows, which axe's label-content-name-mismatch rule checks (WCAG 2.5.3, Label in Name). The text is read from the typeset symbol's HTML, so subscripts, primes and accents match the button, and the name is in the markup of a note rendered ahead of time.
+
 ## 0.12.6
 
 ### Patch Changes

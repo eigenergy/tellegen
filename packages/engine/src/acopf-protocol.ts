@@ -21,6 +21,7 @@ export type AcOpfWorkerRequest =
       requestJson: string;
       /** Set this for controlled solves. True also streams events. */
       progress?: boolean;
+      everyIteration?: boolean;
     };
 
 export type AcOpfWorkerResponse =

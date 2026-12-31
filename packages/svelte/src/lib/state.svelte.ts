@@ -1,3 +1,4 @@
+import type { IterationTrace } from './iteration-trace.js';
 import type { DcFormula } from '@tellegen/engine';
 import type { AcOpfProgress, AcOpfStop } from './controller/acopf-progress.js';
 import type { NetworkMarks } from './network-marks.js';
@@ -214,6 +215,8 @@ export class LocalCase {
 	solveBackend = $state<SolveBackend | null>(null);
 	/** Short solver-specific diagnostic shown beside the elapsed time. */
 	solveDetail = $state<string | null>(null);
+	/** Reports from the last foreground solve, including a stopped or failed run. */
+	acOpfTrace = $state.raw<IterationTrace | null>(null);
 	/** Where a running AC OPF is; null when none runs. */
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
@@ -311,6 +314,8 @@ export class CaseState {
 	solveBackend = $state<SolveBackend | null>(null);
 	/** Short solver-specific diagnostic shown beside the elapsed time. */
 	solveDetail = $state<string | null>(null);
+	/** Reports from the last foreground solve, including a stopped or failed run. */
+	acOpfTrace = $state.raw<IterationTrace | null>(null);
 	/** Where a running AC OPF is; null when none runs. */
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */

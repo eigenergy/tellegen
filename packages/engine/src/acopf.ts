@@ -239,25 +239,25 @@ export function workerCall(
     worker.onmessage = ({ data }) => {
       messages = messages.then(() => (ended ? undefined : settle(data)));
     };
+    // Drain reports already received before finalizing a crashed worker.
+    const failAfterReports = (error: Error) => {
+      messages = messages.then(() => {
+        if (finish(false)) reject(error);
+      });
+    };
     worker.onerror = (ev) => {
-      finish(false);
-      reject(
-        workerError(
-          ev.error ?? new Error(ev.message || "AC OPF worker failed"),
-          "execute",
-          "error",
-        ),
-      );
+      failAfterReports(workerError(
+        ev.error ?? new Error(ev.message || "AC OPF worker failed"),
+        "execute",
+        "error",
+      ));
     };
     worker.onmessageerror = () => {
-      finish(false);
-      reject(
-        workerError(
-          new Error("AC OPF worker returned an unreadable message"),
-          "receive",
-          "messageerror",
-        ),
-      );
+      failAfterReports(workerError(
+        new Error("AC OPF worker returned an unreadable message"),
+        "receive",
+        "messageerror",
+      ));
     };
     try {
       worker.postMessage(request);
@@ -303,6 +303,8 @@ export interface AcOpfSolveOptions {
   edits?: Edits;
   /** Effective AC OPF settings from the settings catalogue. */
   settings?: Record<string, unknown>;
+  /** Request every iteration from a supporting reactor. Requires onProgress. */
+  everyIteration?: boolean;
   /** Receive phases, iterations and periodic checkpoints until the call ends. */
   onProgress?: (event: SolveEvent) => void;
 }
@@ -379,6 +381,7 @@ export async function solveAcOpfModuleControlled(
         acOpfRequest(options.settings, options.sensitivities, options.edits),
       ),
       progress: options.onProgress !== undefined,
+      everyIteration: options.everyIteration,
     },
     options.signal,
     options.workerFactory,

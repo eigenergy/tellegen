@@ -189,8 +189,9 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
           });
         });
       }
+      const mode = !data.progress ? 0 : data.everyIteration ? 2 : 1;
       const output = solveControlled
-        ? solveControlled(...moduleInput, ...requestInput, data.progress ? 1 : 0)
+        ? solveControlled(...moduleInput, ...requestInput, mode)
         : exports.tellegen_acopf_solve(...moduleInput, ...requestInput);
       stage = "receive";
       const value = readPayload(exports, output) as { error?: unknown; outcome?: unknown };

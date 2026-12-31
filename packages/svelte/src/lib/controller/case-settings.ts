@@ -382,6 +382,7 @@ export class CaseSettingsActions {
 		c.solving = true;
 		c.acOpfProgress = null;
 		c.acOpfStopped = null;
+		c.acOpfTrace = null;
 		c.failedCalculation = null;
 		if (this.host.isActiveSolveCase(c)) this.host.app.error = null;
 		let study: BrowserStudy | null = null;

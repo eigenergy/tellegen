@@ -2707,6 +2707,7 @@ export class Controller {
 		// AC OPF notices describe the calculation being left.
 		c.acOpfProgress = null;
 		c.acOpfStopped = null;
+		c.acOpfTrace = null;
 		c.settings.explicitRun = null;
 		c.settings.stoppedEdit = undefined;
 		c.predictedObjective = null;
