@@ -1272,7 +1272,7 @@
 		z-index: var(--z-panel, 50);
 		background: var(--panel-bg, white);
 		color: var(--ink, #273746);
-		font-family: var(--sans, system-ui, sans-serif);
+		font-family: var(--font-sans, system-ui, sans-serif);
 		padding: 16px;
 		overflow: auto;
 	}

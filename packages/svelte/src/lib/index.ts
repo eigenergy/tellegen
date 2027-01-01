@@ -123,6 +123,7 @@ export {
 } from './basemap.js';
 export { MAP_PALETTE } from './colors.js';
 export { FONT_NARROW, FONT_SANS, FONT_WIDE } from './fonts.js';
+export { labelFont } from './label-font.svelte.js';
 export {
 	LOADING_AMBER,
 	LOADING_AT_LIMIT,

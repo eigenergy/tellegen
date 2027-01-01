@@ -140,8 +140,18 @@ export function busColorScale(
 		? 'linear-gradient(90deg, ' +
 			stops
 				.map(
-					({ offset, color: [r, g, b] }) =>
-						'rgb(' + r + ' ' + g + ' ' + b + ') ' + offset * 100 + '%'
+					({ offset, color: [r, g, b, a = 255] }) =>
+						// Keep the alpha: the no-demand step is a faint, translucent grey.
+						'rgb(' +
+						r +
+						' ' +
+						g +
+						' ' +
+						b +
+						(a < 255 ? ' / ' + +(a / 255).toFixed(3) : '') +
+						') ' +
+						offset * 100 +
+						'%'
 				)
 				.join(', ') +
 			')'

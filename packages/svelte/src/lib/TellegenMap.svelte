@@ -69,7 +69,12 @@
 	} from './water-style.js';
 	import { inspectedBusText, inspectedLineText, lineReading } from './diagram/line-reading.js';
 	import { assessLoading, isDc, isRated } from './diagram/transmission-results.js';
-	import { projectTransfers, transferPath, transferSegments } from './flow-directions.js';
+	import {
+		carryPhases,
+		projectTransfers,
+		transferPath,
+		transferSegments
+	} from './flow-directions.js';
 	import type { SolutionFlow, WaterLink, WaterNode } from '@tellegen/engine';
 	import {
 		TRANSFORMER_ICON,
@@ -657,7 +662,19 @@
 			: selectedRoute
 	);
 
+	// The last set drawn, so a re-solve carries each arrow on from where it is.
+	let drawnTransfers: ReturnType<typeof transferSegments> = [];
 	const transfers = $derived.by(() => {
+		const next = currentTransfers();
+		carryPhases(
+			next,
+			drawnTransfers,
+			untrack(() => flowTime)
+		);
+		drawnTransfers = next;
+		return next;
+	});
+	function currentTransfers() {
 		if (!overlay || !flowDirections || projection !== 'mercator' || !showBranches) return [];
 		const radius = (mw: number) => (busesVisible ? busRadiusFor(app.busSizing, mw) : 0);
 		if (app.studyView) {
@@ -701,7 +718,7 @@
 					marker
 				)
 			: [];
-	});
+	}
 	let projectionCache = $state.raw<{
 		segments: typeof transfers;
 		screen: ReturnType<typeof projectTransfers>;

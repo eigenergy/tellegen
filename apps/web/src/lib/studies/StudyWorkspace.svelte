@@ -1718,7 +1718,7 @@
 		overflow-wrap: anywhere;
 	}
 	.error {
-		color: var(--negative, #a62922);
+		color: var(--alarm);
 		background: var(--panel);
 		border: 1px solid currentColor;
 		border-radius: var(--radius-control);

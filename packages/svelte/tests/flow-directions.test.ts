@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import type { NetworkBranch, NetworkBus, SolutionFlow } from '@tellegen/engine';
-import { transferSegments, projectTransfers, transferPath } from '../src/lib/flow-directions.js';
+import {
+	carryPhases,
+	transferSegments,
+	projectTransfers,
+	transferPath
+} from '../src/lib/flow-directions.js';
 const bus = (id: number, lon: number): NetworkBus => ({ id, lon, lat: 0, demand_mw: 0, gen_mw: 0 });
 const branch: NetworkBranch = {
 	id: 11,
@@ -20,7 +25,7 @@ const project = ([x]: number[]) => ({ x: x * 40, y: 10 });
 
 it('uses electrical direction even on a reversed path and places the label on a real segment', () => {
 	const segments = transferSegments(network, [flow], true, 11);
-	expect(segments).toEqual([{ a: [1, 0], b: [5, 0], label: '30 MW', rate: 1 }]);
+	expect(segments).toEqual([{ id: 11, a: [1, 0], b: [5, 0], label: '30 MW', rate: 1 }]);
 	expect(transferPath(projectTransfers(segments, project, 0, 600, 300).arrows)).toMatch(
 		/^M128 10L/
 	);
@@ -135,4 +140,44 @@ it('moves arrows faster on lines that carry more power', () => {
 		null
 	);
 	expect(segments.map((s) => s.rate)).toEqual([1.6, 1]);
+});
+
+it('keeps every arrow where it is when a new solve changes its speed', () => {
+	const light = {
+		...branch,
+		id: 12,
+		path: [[5, 1] as [number, number], [1, 1] as [number, number]]
+	};
+	const geometry = { ...network, branches: [branch, light] };
+	const solve = (first: number, second: number) =>
+		transferSegments(
+			geometry,
+			[
+				{ ...flow, mw: first },
+				{ ...flow, branch: 12, mw: second }
+			],
+			true,
+			null
+		);
+	const tips = (segments: ReturnType<typeof transferSegments>, ms: number) =>
+		transferPath(
+			projectTransfers(segments, ([x, y]) => ({ x: x * 40, y: 10 + y * 40 }), 0, 600, 300).arrows,
+			ms
+		)
+			.split('M')
+			.slice(1)
+			.map((part) =>
+				part
+					.split('L')[0]
+					.split(' ')
+					.map((n) => Math.round(Number(n) * 1000) / 1000)
+			);
+	// Ten minutes in, the light line becomes the heavier one.
+	const time = 601_000;
+	const before = solve(30, 7.5);
+	const after = carryPhases(solve(7.5, 30), before, time);
+	expect(after.map((s) => s.rate)).not.toEqual(before.map((s) => s.rate));
+	expect(tips(after, time)).toEqual(tips(before, time));
+	// Still moving afterwards, at the new speeds.
+	expect(tips(after, time + 200)).not.toEqual(tips(after, time));
 });

@@ -53,6 +53,10 @@
 	// choice, follow the operating system (styles.css covers first paint for
 	// the same case).
 	const systemDark = new MediaQuery('(prefers-color-scheme: dark)', false);
+	// Asked in script, not CSS: an engine that doesn't know the feature reports
+	// no match here and keeps glass, where a `not (...)` media query would drop
+	// the whole block and leave the setting doing nothing.
+	const lessTransparency = new MediaQuery('(prefers-reduced-transparency: reduce)', false);
 	// The server cannot see the root attribute, the viewer's saved choice or the
 	// operating system, so until mount the element carries no data-theme unless
 	// the host passed one. styles.css paints the root's or the system's dark
@@ -244,7 +248,7 @@
 <div
 	class="tellegen"
 	data-theme={themeAttribute}
-	data-glass={app.preferences.glass ? '' : undefined}
+	data-glass={app.preferences.glass && !lessTransparency.current ? '' : undefined}
 	data-motion={app.preferences.motion ? '' : undefined}
 	style:--tellegen-ramp={rampGradient}
 	style:--tellegen-demand-ramp={demandRampGradient}

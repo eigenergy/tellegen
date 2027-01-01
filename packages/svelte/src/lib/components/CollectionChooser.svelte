@@ -291,7 +291,7 @@
 	}
 	.error,
 	.failure {
-		color: var(--error, #b33);
+		color: var(--alarm);
 	}
 	details {
 		margin: 10px 0;

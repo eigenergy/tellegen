@@ -5,7 +5,6 @@
 	import type { IconLayerProps } from '@deck.gl/layers';
 	import {
 		BusColorLegend,
-		FONT_NARROW,
 		MapActionBar,
 		MapActionButton,
 		LearnMore,
@@ -13,6 +12,7 @@
 		getAppState,
 		getCommandRegistry,
 		getController,
+		labelFont,
 		getPanelLayout,
 		getUiConfig,
 		plainBasemap,
@@ -590,7 +590,7 @@
 				})),
 				// Smaller on a phone, where the whole country is a few hundred pixels across.
 				getSize: compact ? 12 : 15,
-				fontFamily: FONT_NARROW,
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				background: true,
 				getBackgroundColor: plate,

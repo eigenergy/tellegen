@@ -5,12 +5,17 @@ import { readable } from './format.js';
 
 type Geometry = { buses: NetworkBus[]; branches: NetworkBranch[] };
 type Segment = {
+	/** The branch this arrow rides, to follow it from one solve to the next. */
+	id?: number;
 	a: [number, number];
 	b: [number, number];
 	label?: string;
 	radius?: number;
 	/** Relative arrow speed: power carried, against the heaviest line shown. */
 	rate?: number;
+	/** Where the arrow's loop starts, as a fraction of its sweep. Defaults to a
+	 * stagger by route order. */
+	phase?: number;
 };
 type XY = { x: number; y: number };
 const MAX_ARROWS = 160;
@@ -67,6 +72,7 @@ export function transferSegments(
 		const part = segment(branch, from, to, reading.direction);
 		if (part)
 			result.push({
+				id: branch.id,
 				...part,
 				rate: reading.magnitude,
 				radius: radius && Math.max(radius(from), radius(to)),
@@ -100,6 +106,30 @@ export function transferSegments(
 	return result;
 }
 
+/** Where an arrow's loop starts: its own phase, else a stagger by route order. */
+function startPhase(segment: Segment, index: number) {
+	return segment.phase ?? (index * 0.618) % 1;
+}
+
+/** A new solve changes each arrow's speed. Speed multiplies the running clock,
+ * so a new rate alone would jump every arrow to wherever that rate would have
+ * put it by now. Fold the position each line's arrow has reached at `time` into
+ * the phase its new speed continues from, so the arrows carry on from where
+ * they are. Lines new to the set keep their stagger. */
+export function carryPhases(next: Segment[], previous: Segment[], time: number) {
+	const before = new Map<number, { segment: Segment; index: number }>();
+	for (const [index, segment] of previous.entries())
+		if (segment.id !== undefined) before.set(segment.id, { segment, index });
+	for (const [index, segment] of next.entries()) {
+		const old = segment.id === undefined ? undefined : before.get(segment.id);
+		if (!old) continue;
+		const reached = (time / 2400) * (old.segment.rate ?? 1) + startPhase(old.segment, old.index);
+		const phase = (reached - (time / 2400) * (segment.rate ?? 1)) % 1;
+		segment.phase = phase < 0 ? phase + 1 : phase;
+	}
+	return next;
+}
+
 type Arrow = XY & {
 	u: number;
 	v: number;
@@ -122,7 +152,8 @@ export function projectTransfers(
 	const arrows: Arrow[] = [];
 	let label: XY | undefined;
 	let focus: (XY & { gap: number }) | undefined;
-	for (const [i, { a, b, label: text, radius = 0, rate = 1 }] of segments.entries()) {
+	for (const [i, segment] of segments.entries()) {
+		const { a, b, label: text, radius = 0, rate = 1 } = segment;
 		const shift = nearestLongitude(a[0], center) - a[0];
 		const start = project([a[0] + shift, a[1]]);
 		const end = project([b[0] + shift, b[1]]);
@@ -143,7 +174,7 @@ export function projectTransfers(
 		const travel = sweep / halfSize;
 		// Stagger by route order so panning another arrow off screen, or
 		// sorting by visible length, never changes this arrow's position.
-		const phase = (i * 0.618) % 1;
+		const phase = startPhase(segment, i);
 		arrows.push({ x, y, u: unit * dx, v: unit * dy, length, travel, phase, rate });
 		if (text) {
 			// Keep the inspector beyond the full sweep and its pointer.
