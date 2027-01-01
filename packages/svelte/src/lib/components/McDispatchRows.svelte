@@ -88,7 +88,7 @@
 		background: transparent;
 		color: var(--ink);
 		font: inherit;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		padding: 6px;
 		border-radius: var(--radius-control);
 	}

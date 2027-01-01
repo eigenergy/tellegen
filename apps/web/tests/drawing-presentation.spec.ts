@@ -64,7 +64,7 @@ test('drawing labels, units, colours and filters survive undo, JSON import, save
 	await button('List saved drawings').click();
 	await combo('Saved drawing').selectOption({ label: 'Large' });
 	await expect(wires).toHaveCount(1);
-	await expect(wires.first()).toHaveAttribute('stroke', /215, 38, 30/);
+	await expect(wires.first()).toHaveAttribute('stroke', /179, 38, 30/);
 	await expect(bus).not.toContainText('¢/kWh');
 	await wires.first().press('Enter');
 	const exportPending = page.waitForEvent('download');
@@ -74,7 +74,7 @@ test('drawing labels, units, colours and filters survive undo, JSON import, save
 	for await (const chunk of stream!) text += chunk.toString();
 	expect(text).toContain('118.800 kV');
 	expect(text).toContain('10000.00 kW, 110.00 %');
-	expect(text).toContain('215, 38, 30');
+	expect(text).toContain('179, 38, 30');
 	expect(text).not.toContain('Bus 2');
 	expect(text).not.toContain('selected-wire');
 });

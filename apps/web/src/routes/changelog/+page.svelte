@@ -85,7 +85,7 @@
 		max-width: 700px;
 		margin: 0 auto;
 		padding: 48px 24px 80px;
-		font: 16px/1.7 var(--font-display);
+		font: 16px/1.7 var(--font-sans);
 		color: var(--ink);
 	}
 	h1 {
@@ -101,7 +101,7 @@
 		margin: 10px 0;
 	}
 	a {
-		color: var(--text-accent);
+		color: var(--accent);
 		text-underline-offset: 3px;
 	}
 	.back {

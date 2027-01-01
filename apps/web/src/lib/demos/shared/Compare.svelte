@@ -112,7 +112,7 @@
 		padding: 6px var(--space-xs) 6px 0;
 		font-weight: 500;
 		text-align: left;
-		color: var(--text-primary);
+		color: var(--ink);
 		line-height: var(--lh-tight);
 	}
 	tbody tr[aria-current='true'] {
@@ -128,7 +128,7 @@
 	}
 	.value {
 		display: block;
-		color: var(--text-primary);
+		color: var(--ink);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}

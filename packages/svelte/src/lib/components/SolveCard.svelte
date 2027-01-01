@@ -336,7 +336,7 @@
 	}
 	.embedded .verdict.failure {
 		font-weight: 600;
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 
 	.embedded .solvecard {
@@ -349,12 +349,12 @@
 		font-size: var(--fs-body);
 		font-weight: 600;
 		line-height: var(--lh-snug);
-		color: var(--text-primary);
+		color: var(--ink);
 		text-wrap: pretty;
 	}
 
 	.verdict.failure {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 
 	.verdict.pending {
@@ -388,7 +388,7 @@
 	}
 
 	.num {
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -430,18 +430,18 @@
 	}
 
 	summary:hover {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 
 	.result-state {
 		margin-left: var(--space-sm);
-		color: var(--text-primary);
+		color: var(--ink);
 		font-weight: 500;
 	}
 	@media (min-width: 961px) and (min-height: 500px) {
 		.embedded .internals summary {
 			padding: 10px 0;
-			font-size: var(--fs-data);
+			font-size: var(--fs-body);
 		}
 		.embedded .result-state {
 			float: right;
@@ -509,7 +509,7 @@
 		display: block;
 		width: 100%;
 		font-weight: 400;
-		color: var(--text-primary);
+		color: var(--ink);
 		text-align: left;
 		padding: var(--space-2xs, 4px) 0;
 	}
@@ -520,7 +520,7 @@
 	}
 
 	button.text:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: -2px;
 	}
 

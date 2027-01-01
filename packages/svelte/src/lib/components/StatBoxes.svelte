@@ -30,7 +30,9 @@
 			<div class={['stat', stat.tone, { wide: spans[i] }]} title={stat.title}>
 				<dt>{stat.label}</dt>
 				<dd>
-					<span class="value" title={stat.value}>{stat.value}</span>
+					<!-- A new value arrives with a short settle, so a re-solve visibly lands; the
+					     number itself is never interpolated, so no figure is shown that the solver did not produce. -->
+					{#key stat.value}<span class="value" title={stat.value}>{stat.value}</span>{/key}
 					{#if stat.sub}<span class="sub">{stat.sub}</span>{/if}
 				</dd>
 			</div>
@@ -39,6 +41,18 @@
 {/if}
 
 <style>
+	.value {
+		animation: value-settle var(--dur-settle) var(--ease-settle);
+	}
+	@keyframes value-settle {
+		from {
+			opacity: 0.25;
+			transform: translateY(3px);
+		}
+	}
+	:global(.tellegen:not([data-motion])) .value {
+		animation: none;
+	}
 	/* Two equal columns wherever the boxes appear, so the Network panel and the diagram match. */
 	.stats {
 		display: grid;
@@ -84,7 +98,7 @@
 		padding: 8px 10px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-panel);
+		background: var(--panel);
 	}
 	dt {
 		display: flex;
@@ -109,10 +123,11 @@
 		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		font-family: var(--font-wide);
 		font-size: var(--fs-display);
 		font-weight: 600;
 		line-height: var(--lh-tight);
-		color: var(--text-primary);
+		color: var(--ink);
 		white-space: nowrap;
 	}
 	.sub {
@@ -123,11 +138,11 @@
 	/* Colour by tone, the same as the map: red at or over a limit. A box near a limit
 	   keeps the ink colour, so every label in a row reads alike. */
 	.failure .value {
-		color: var(--red);
+		color: var(--alarm);
 	}
 	/* A value that is a short status, not a number: no figure to make large. */
 	.pending .value {
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		font-weight: 400;
 		line-height: calc(var(--fs-display) * var(--lh-tight));
 		color: var(--text-secondary);

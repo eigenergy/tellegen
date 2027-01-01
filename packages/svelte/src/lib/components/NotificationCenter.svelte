@@ -100,7 +100,7 @@
 		right: var(--right);
 		width: min(540px, calc(100vw - var(--left) - var(--right) - 24px));
 		margin-inline: auto;
-		font: 13px/1.4 var(--font-display);
+		font: 13px/1.4 var(--font-sans);
 		pointer-events: none;
 	}
 	.notice {
@@ -108,7 +108,7 @@
 		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-2);
+		box-shadow: var(--elev-1);
 	}
 	.row {
 		display: flex;
@@ -150,12 +150,12 @@
 		background: var(--accent-soft);
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.count {
 		margin-left: 5px;
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 		color: var(--text-secondary);
 	}
 	@media (max-width: 960px) {

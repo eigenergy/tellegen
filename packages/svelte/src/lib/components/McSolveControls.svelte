@@ -123,7 +123,7 @@
 		font: inherit;
 		color: var(--ink);
 		background: var(--panel-bg);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 	}
 
@@ -146,7 +146,7 @@
 	button {
 		font: inherit;
 		padding: 7px 11px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		background: transparent;
 		color: var(--ink);
@@ -168,7 +168,7 @@
 		font-size: 12px;
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring, var(--accent));
+		outline: 2px solid var(--accent, var(--accent));
 		outline-offset: 2px;
 	}
 </style>

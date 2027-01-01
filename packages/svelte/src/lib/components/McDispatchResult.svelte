@@ -192,7 +192,7 @@
 		margin-top: 16px;
 	}
 	button {
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 7px 10px;
 		cursor: pointer;

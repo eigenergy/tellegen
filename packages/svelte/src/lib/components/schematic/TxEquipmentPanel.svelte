@@ -159,12 +159,12 @@
 <style>
 	.equipment-panel {
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		padding: var(--space-lg);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
 		box-sizing: border-box;
-		font-family: var(--font-display);
+		font-family: var(--font-sans);
 		font-size: var(--fs-label);
 		line-height: var(--lh-normal);
 	}
@@ -172,7 +172,7 @@
 		position: sticky;
 		top: 0;
 		z-index: 1;
-		background: var(--paper);
+		background: var(--panel);
 		padding-block: var(--space-2xs);
 		display: flex;
 		align-items: center;
@@ -182,7 +182,7 @@
 	h3,
 	h4 {
 		margin: 0;
-		font-size: var(--fs-heading);
+		font-size: var(--fs-title);
 		font-weight: 600;
 	}
 	p {
@@ -199,8 +199,8 @@
 		padding: 0 10px;
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 	}
 	button {

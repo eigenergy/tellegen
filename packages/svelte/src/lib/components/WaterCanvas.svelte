@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { labelFont } from '../label-font.svelte.js';
 	import WaterTooltip from './WaterTooltip.svelte';
 	/** The water diagram (experimental): the network in its own drawing or a
 	 * generated layout, with tank, reservoir, pump, and valve symbols, labels,
@@ -25,6 +26,7 @@
 		type WaterView
 	} from '../water-views.js';
 	import { priceColor, priceGradient, sensColor, sensGradient } from '../colors.js';
+	import { sequential } from '../palette.svelte.js';
 	import { placeLabels, type LabelState } from '../diagram/value-labels.js';
 	import {
 		fitBounds,
@@ -677,8 +679,8 @@
 		Math.max(1e-3, ...c.network.links.map((l) => (l.kind === 'pipe' ? (l.diameter ?? 0) : 0)))
 	);
 
-	const DANGER: RGBA = [184, 50, 42, 255];
-	const WARNING: RGBA = [178, 94, 0, 255];
+	const DANGER: RGBA = [179, 38, 30, 255];
+	const WARNING: RGBA = [176, 120, 0, 255];
 	const HIGH: RGBA = [96, 40, 150, 255];
 	const STAGNANT: RGBA = [96, 150, 205, 230];
 	const FAINT: RGBA = [150, 158, 168, 130];
@@ -844,7 +846,7 @@
 		const paper: RGBA = theme === 'dark' ? [24, 27, 32, 255] : [255, 255, 255, 255];
 		const selected: RGBA = [39, 71, 184, 255];
 		const water: RGBA = [86, 150, 214, 230];
-		const key = `${s?.key}|${selNode}|${selLink}|${theme}`;
+		const key = `${s?.key}|${selNode}|${selLink}|${theme}|${sequential.id}`;
 		/** No flow at the shown instant, else closed as stated. */
 		const isShut = (l: DiagramLink) => (s ? magnitude(l) < NO_FLOW : l.closed);
 		/** Without a run, pipes inside a zone take its colour. */
@@ -1127,7 +1129,7 @@
 				getPixelOffset: [8, 0],
 				getTextAnchor: 'start',
 				getAlignmentBaseline: 'center',
-				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 3,
 				outlineColor: paper,
@@ -1148,7 +1150,7 @@
 				},
 				getTextAnchor: 'middle',
 				getAlignmentBaseline: 'center',
-				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 4,
 				outlineColor: paper,
@@ -1166,7 +1168,7 @@
 				getPixelOffset: (n) => [0, n.kind === 'junction' ? -11 : -18],
 				getTextAnchor: 'middle',
 				getAlignmentBaseline: 'bottom',
-				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 2,
 				outlineColor: paper,
@@ -1192,7 +1194,7 @@
 				getTextAnchor: (l) => (-l.dir[1] > 0.5 ? 'start' : -l.dir[1] < -0.5 ? 'end' : 'middle'),
 				getAlignmentBaseline: (l) =>
 					l.dir[0] > 0.5 ? 'top' : l.dir[0] < -0.5 ? 'bottom' : 'center',
-				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				fontFamily: labelFont(),
 				fontWeight: 600,
 				outlineWidth: 2,
 				outlineColor: paper,
@@ -1683,7 +1685,7 @@
 		padding: 1px 6px;
 		font: 12px var(--font-sans);
 		color: var(--text-secondary);
-		background: color-mix(in srgb, var(--paper) 80%, transparent);
+		background: color-mix(in srgb, var(--panel) 80%, transparent);
 		border-radius: var(--radius-control);
 		pointer-events: none;
 	}
@@ -1733,7 +1735,7 @@
 		max-width: calc(100% - 24px);
 		padding: 5px;
 		font-size: 12px;
-		background: var(--surface-panel, var(--paper));
+		background: var(--panel, var(--panel));
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		box-shadow: var(--elev-1);
@@ -1741,8 +1743,8 @@
 	.toolbar button {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 4px 8px;
 		cursor: pointer;
@@ -1787,7 +1789,7 @@
 	.view-select {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		padding: 4px 6px;
@@ -1801,7 +1803,7 @@
 		padding: 4px 10px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--paper);
+		background: var(--panel);
 	}
 	.more summary::-webkit-details-marker {
 		display: none;
@@ -1836,7 +1838,7 @@
 		align-items: flex-start;
 		gap: 8px;
 		padding: 8px;
-		background: var(--surface-panel, var(--paper));
+		background: var(--panel, var(--panel));
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		box-shadow: var(--elev-1);
@@ -1851,9 +1853,9 @@
 		width: 4.2em;
 		font: inherit;
 		padding: 1px 3px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
-		background: var(--paper);
+		background: var(--panel);
 		color: var(--ink);
 	}
 	.water-legend label {
@@ -1874,7 +1876,7 @@
 	.reset-limits {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		padding: 2px 6px;

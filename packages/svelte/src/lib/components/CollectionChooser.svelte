@@ -250,7 +250,7 @@
 	select {
 		font: inherit;
 		color: inherit;
-		background: var(--surface-chip);
+		background: var(--raised);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-control);
 		padding: 6px 8px;

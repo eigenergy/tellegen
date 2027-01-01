@@ -414,15 +414,15 @@
 		justify-self: start;
 		min-height: 28px;
 		padding: 4px 10px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		cursor: pointer;
 	}
 	.secondary:hover:not(:disabled) {
-		border-color: var(--border-strong);
+		border-color: var(--text-tertiary);
 	}
 	.secondary:disabled {
 		color: var(--text-tertiary);
@@ -438,7 +438,7 @@
 		color: var(--text-secondary);
 	}
 	.err {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.warn-line {
 		display: flex;
@@ -452,7 +452,7 @@
 		width: 7px;
 		height: 7px;
 		border-radius: 50%;
-		background: var(--amber);
+		background: var(--caution);
 	}
 	.status-row {
 		display: flex;
@@ -497,7 +497,7 @@
 		border: none;
 		background: none;
 		padding: 0;
-		color: var(--text-accent);
+		color: var(--accent);
 		cursor: pointer;
 		font: inherit;
 	}
@@ -511,9 +511,9 @@
 	}
 	.history button {
 		padding: 2px 8px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		font-size: var(--fs-label);

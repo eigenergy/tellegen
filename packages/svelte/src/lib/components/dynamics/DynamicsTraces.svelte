@@ -163,7 +163,7 @@
 							key: `delta:${u}`,
 							label: `Unit ${u.replace('#', ' ')}`,
 							data: d,
-							color: '--ink-faint',
+							color: '--text-tertiary',
 							width: 1,
 							alpha: 0.25
 						});
@@ -375,7 +375,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 	}
 	[role='tablist'] {
 		display: flex;
@@ -383,9 +383,9 @@
 	}
 	button {
 		padding: 3px 8px;
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
-		background: var(--surface-chip);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		cursor: pointer;
@@ -424,7 +424,7 @@
 	}
 	.table {
 		overflow: auto;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 	}
 	table {
 		border-collapse: collapse;

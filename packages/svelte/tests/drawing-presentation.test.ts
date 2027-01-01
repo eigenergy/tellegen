@@ -140,7 +140,7 @@ it('saves styles, filters and field choices, retaining authoritative switch and 
 	expect(showObject({ ...d.objects[1], sourceId: undefined }, d)).toBe(true);
 	expect(objectStroke(d.objects[0], d.presentation, live)).toMatch(/190, 32, 36/);
 	expect(objectStroke(d.objects[1], d.presentation, live)).toMatch(/33, 102, 172/);
-	expect(connectionStroke(c, d, f)).toMatch(/215, 38, 30/);
+	expect(connectionStroke(c, d, f)).toMatch(/179, 38, 30/);
 	expect(showConnection(c, d.presentation, f)).toBe(true);
 	expect(connectionStroke(c, d, { ...f, loading: 0.2 })).toBe('#abcdef');
 	c.connected = false;

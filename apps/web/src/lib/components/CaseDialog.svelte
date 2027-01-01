@@ -403,7 +403,7 @@
 		background: var(--panel);
 		padding: clamp(16px, 4vw, 24px);
 		border: 1px solid var(--line);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 		border-radius: var(--radius-panel);
 	}
 	dialog.generator {
@@ -435,14 +435,14 @@
 		overflow-wrap: anywhere;
 	}
 	[role='alert'] {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	button,
 	input {
 		border-radius: var(--radius-control);
 		background: var(--raised);
 		color: inherit;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		min-height: 44px;
 		padding: 8px 14px;
 		font: inherit;
@@ -485,10 +485,10 @@
 	.choice:enabled:hover,
 	.choice:focus-visible {
 		background: var(--accent-soft);
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	a {
-		color: var(--text-accent);
+		color: var(--accent);
 		display: inline-block;
 		padding-top: 20px;
 		min-height: 44px;
@@ -508,7 +508,7 @@
 	}
 	.export-help summary {
 		cursor: pointer;
-		color: var(--text-accent);
+		color: var(--accent);
 		width: fit-content;
 		padding-block: 5px;
 	}

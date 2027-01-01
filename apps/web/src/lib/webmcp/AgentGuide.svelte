@@ -129,7 +129,7 @@
 <style>
 	section {
 		padding: 10px 18px;
-		font: 13px/1.5 var(--font-display);
+		font: 13px/1.5 var(--font-sans);
 	}
 	p {
 		margin: 0;
@@ -182,7 +182,7 @@
 		min-width: 0;
 	}
 	.card[data-state='error'] strong {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.status strong {
 		display: flex;
@@ -194,7 +194,7 @@
 		margin: 0 0 6px;
 	}
 	.pending .dot {
-		background: var(--ink-dim);
+		background: var(--text-secondary);
 	}
 	.dot {
 		width: 7px;
@@ -211,7 +211,7 @@
 	summary:focus-visible,
 	button:focus-visible,
 	a:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.tools {
@@ -257,13 +257,13 @@
 		font-size: 12px;
 		padding: 4px 10px;
 		color: var(--ink);
-		background: var(--surface-control);
-		border: 1px solid var(--line);
+		background: var(--raised);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		cursor: pointer;
 	}
 	.secondary:hover {
-		border-color: var(--border-strong);
+		border-color: var(--text-tertiary);
 	}
 	.cmd {
 		grid-column: 1 / -1;
@@ -272,7 +272,7 @@
 		min-height: 30px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--paper);
+		background: var(--panel);
 		overflow: hidden;
 	}
 	/* Monospace only for the text to paste. */
@@ -290,9 +290,9 @@
 		padding: 0 8px;
 		border: 0;
 		border-left: 1px solid var(--line);
-		background: var(--surface-control);
+		background: var(--raised);
 		color: var(--text-secondary);
-		font: 12px/1 var(--font-display);
+		font: 12px/1 var(--font-sans);
 		cursor: pointer;
 	}
 	.cmd-copy:hover {
@@ -300,7 +300,7 @@
 		background: var(--surface-hover);
 	}
 	.cmd-copy:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: -2px;
 	}
 	@media (pointer: coarse) {
@@ -318,7 +318,7 @@
 		}
 	}
 	a {
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: none;
 	}
 	a:hover {

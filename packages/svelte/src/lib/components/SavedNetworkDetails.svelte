@@ -106,12 +106,15 @@
 <style>
 	h2 {
 		margin: 0 0 var(--space-lg);
+		font-family: var(--font-wide);
 		font-size: var(--fs-heading);
+		font-weight: 600;
+		line-height: var(--lh-snug);
 		font-weight: 600;
 	}
 	dl {
 		margin: 0;
-		font-size: var(--fs-data);
+		font-size: var(--fs-body);
 		font-variant-numeric: tabular-nums;
 	}
 	dl > div {

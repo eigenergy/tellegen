@@ -53,7 +53,7 @@
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		padding: 18px;
-		font: 14px/1.45 var(--font-display);
+		font: 14px/1.45 var(--font-sans);
 	}
 	dialog::backdrop {
 		background: rgb(0 0 0 / 40%);
@@ -85,7 +85,7 @@
 	}
 	.confirm {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 		font-weight: 600;
 	}
 </style>

@@ -53,17 +53,17 @@
 	.chip {
 		padding: 1px 8px;
 		border-radius: var(--radius-full);
-		background: var(--surface-chip);
+		background: var(--raised);
 		color: var(--text-secondary);
 		white-space: nowrap;
 	}
 	.chip.stale {
-		color: var(--text-accent);
+		color: var(--accent);
 		background: var(--accent-soft);
 	}
 	.docs {
 		margin-left: auto;
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration: none;
 	}
 	.docs:hover {

@@ -111,7 +111,7 @@
   .model-details {
     border-top: 1px solid var(--line);
     padding: 12px 0;
-    font: 12px/1.45 var(--font-display);
+    font: 12px/1.45 var(--font-sans);
     color: var(--ink);
   }
   summary {
@@ -144,8 +144,8 @@
     min-width: 0;
     width: 100%;
     box-sizing: border-box;
-    background: var(--paper);
-    border: 1px solid var(--line);
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
     padding: 6px 8px;
     border-radius: var(--radius-control);
     color: inherit;
@@ -181,7 +181,7 @@
   thead th {
     position: sticky;
     top: 0;
-    background: var(--paper);
+    background: var(--panel);
     font-weight: 500;
   }
   abbr {
@@ -200,7 +200,7 @@
   button {
     padding: 4px 6px;
     font: inherit;
-    border: 1px solid var(--line);
+    border: 1px solid var(--border-strong);
     background: transparent;
     border-radius: var(--radius-control);
     cursor: pointer;
@@ -213,7 +213,7 @@
   button:focus-visible,
   input:focus-visible,
   summary:focus-visible {
-    outline: 2px solid var(--focus-ring);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .references {
@@ -225,6 +225,6 @@
   }
   code {
     overflow-wrap: anywhere;
-    font: 12px/1.5 var(--font-mono);
+    font: 12px/1.5 var(--font-sans);
   }
 </style>

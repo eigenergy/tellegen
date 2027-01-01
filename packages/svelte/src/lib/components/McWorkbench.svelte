@@ -541,7 +541,7 @@
 		text-align: left;
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		border: 0;
 		border-radius: 0;
 	}
@@ -552,10 +552,10 @@
 		cursor: default;
 	}
 	.kpi .label {
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 	.kpi .value {
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 	.kpi .label,
 	.kpi .value,
@@ -567,12 +567,12 @@
 	.kpi.violation .value,
 	.violation .sev,
 	.violation .num {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.kpi.warning .value,
 	.warning .sev,
 	.warning .num {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.ok {
 		color: var(--pos);
@@ -603,12 +603,12 @@
 		background: var(--accent-soft);
 	}
 	.sev {
-		font: 700 12px var(--font-mono);
+		font: 700 12px var(--font-sans);
 	}
 	.id,
 	.num,
 	.mono {
-		font-family: var(--font-mono);
+		font-family: var(--font-sans);
 		white-space: nowrap;
 	}
 	.id {
@@ -635,7 +635,7 @@
 	.track {
 		position: relative;
 		height: 9px;
-		background: var(--surface-control);
+		background: var(--raised);
 		border-radius: var(--radius-control);
 		overflow: hidden;
 	}
@@ -653,7 +653,7 @@
 		background: var(--ink);
 	}
 	.violation .mark {
-		background: var(--text-danger);
+		background: var(--alarm);
 	}
 	.fill {
 		position: absolute;
@@ -674,7 +674,7 @@
 		margin-left: auto;
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		padding: 3px 8px;
@@ -700,7 +700,7 @@
 		margin: 8px 0 6px;
 	}
 	.tabs button {
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 		color: var(--text-secondary);
 		background: transparent;
 		border: 0;
@@ -720,8 +720,8 @@
 	.actions button {
 		font: inherit;
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 5px 7px;
 		cursor: pointer;

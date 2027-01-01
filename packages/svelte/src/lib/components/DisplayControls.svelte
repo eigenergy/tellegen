@@ -106,7 +106,7 @@
 		color: var(--ink);
 	}
 	.over {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.choice {
 		display: flex;
@@ -137,7 +137,7 @@
 	}
 	.modes button:hover,
 	.modes button.active {
-		color: var(--text-accent);
+		color: var(--accent);
 		border-color: currentColor;
 	}
 	@media (pointer: coarse) {

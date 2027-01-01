@@ -109,7 +109,7 @@
 		opacity: 0;
 	}
 	button:not(.closed) .lower .fill {
-		stroke: var(--warn);
+		stroke: var(--caution);
 		stroke-width: 12.6;
 	}
 	.switch circle {
@@ -136,7 +136,7 @@
 		color: var(--text-secondary);
 	}
 	strong {
-		color: var(--text-accent);
+		color: var(--accent);
 		font-weight: 500;
 	}
 	button:is(:hover, :focus-visible) strong {

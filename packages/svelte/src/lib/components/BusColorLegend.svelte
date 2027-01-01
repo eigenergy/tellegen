@@ -93,7 +93,7 @@
 			{:else if colors}
 				<div class="steps" style:--count={colors.colors.length}>
 					{#each colors.colors as color, i (i)}
-						<span class="step" style:background={css(color)}></span>
+						<span class={['step', { none: i === 0 }]} style:background={css(color)}></span>
 					{/each}
 					<span class="label">≤0</span>
 					<span class="label">&gt;0</span>
@@ -164,6 +164,7 @@
 		width: 12px;
 		height: 12px;
 		border-radius: 50%;
+		box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.45);
 	}
 	.steps {
 		display: grid;
@@ -172,6 +173,10 @@
 	}
 	.step {
 		height: 8px;
+	}
+	/* No demand draws as an empty disc on the map; here, an empty box. */
+	.step.none {
+		box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.45);
 	}
 	.label {
 		text-align: center;

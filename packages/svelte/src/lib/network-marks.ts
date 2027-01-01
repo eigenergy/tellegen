@@ -76,7 +76,7 @@ const INK: Record<'light' | 'dark', { more: RGBA; less: RGBA; over: RGBA; out: R
 	light: {
 		more: [118, 42, 131, 235],
 		less: [27, 120, 55, 235],
-		over: [215, 38, 30, 250],
+		over: [179, 38, 30, 250],
 		out: [24, 32, 43, 235]
 	},
 	dark: {

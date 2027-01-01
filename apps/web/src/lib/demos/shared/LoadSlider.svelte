@@ -63,7 +63,7 @@
 		gap: 2px var(--space-sm);
 	}
 	label {
-		color: var(--text-primary);
+		color: var(--ink);
 	}
 	.entry {
 		display: flex;
@@ -78,8 +78,8 @@
 		box-sizing: border-box;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		background: var(--surface-control);
-		color: var(--text-primary);
+		background: var(--raised);
+		color: var(--ink);
 		font: inherit;
 		font-weight: 600;
 		text-align: right;
@@ -107,7 +107,7 @@
 		height: 20px;
 		border-radius: 50%;
 		background: var(--accent);
-		border: 3px solid var(--surface-control);
+		border: 3px solid var(--raised);
 		box-shadow: var(--shadow-thumb);
 	}
 	.range::-moz-range-thumb {
@@ -115,12 +115,12 @@
 		height: 20px;
 		border-radius: 50%;
 		background: var(--accent);
-		border: 3px solid var(--surface-control);
+		border: 3px solid var(--raised);
 		box-shadow: var(--shadow-thumb);
 	}
 	.range:focus-visible,
 	.number:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	@media (pointer: coarse) {

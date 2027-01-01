@@ -83,7 +83,7 @@
 	.label {
 		fill: var(--text-secondary);
 		font-family: var(--font-sans);
-		font-size: var(--fs-micro);
+		font-size: var(--fs-label);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -106,6 +106,11 @@
 		to {
 			stroke-dashoffset: 0;
 		}
+	}
+
+	:global(.tellegen:not([data-motion])) polyline {
+		animation: none;
+		stroke-dashoffset: 0;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

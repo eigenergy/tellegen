@@ -42,8 +42,8 @@ export function displayMetaFor(c: DisplayCase | null): DisplayOption[] {
 			label: 'Price',
 			unit: '$/MWh',
 			copy: 'Price',
-			// The legend follows the map's theme: styles.css sets the dark ramp.
-			gradient: `var(--tellegen-price-ramp, ${priceGradient})`
+			// The provider's ramp variable follows the theme and the chosen palette.
+			gradient: priceGradient
 		});
 	}
 	if (c.solution.vm?.length || c.solution.w.length > 0) {
@@ -53,7 +53,7 @@ export function displayMetaFor(c: DisplayCase | null): DisplayOption[] {
 			unit: 'pu',
 			copy: 'Voltage',
 			// The map paints |V| on the price ramp, dark ramp included.
-			gradient: `var(--tellegen-price-ramp, ${priceGradient})`
+			gradient: priceGradient
 		});
 	}
 	if (c.solution.va.length > 0) {
@@ -72,7 +72,7 @@ export function displayMetaFor(c: DisplayCase | null): DisplayOption[] {
 			label: 'Demand',
 			unit: 'MW',
 			copy: 'Demand',
-			gradient: demandGradient
+			gradient: `var(--tellegen-demand-ramp, ${demandGradient})`
 		});
 	}
 	return options;

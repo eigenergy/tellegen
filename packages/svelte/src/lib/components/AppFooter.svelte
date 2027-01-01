@@ -32,7 +32,7 @@
 	}
 
 	footer a:hover {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 
 	/* Inside the Network panel on narrow screens, panel text size applies. */

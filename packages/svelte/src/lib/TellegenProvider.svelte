@@ -18,6 +18,8 @@
 	import { LearnMoreState, setLearnMore } from './learn/state.svelte.js';
 	import { CommandRegistry, fitTarget, setCommandRegistry } from './commands.svelte.js';
 	import { hostRootTheme } from './root-theme.svelte.js';
+	import { demandGradientFor, sequentialGradient } from './colors.js';
+	import { sequential } from './palette.svelte.js';
 
 	interface Props extends TellegenUiOptions {
 		children?: Snippet;
@@ -107,6 +109,17 @@
 	const app = createAppState();
 	const themeAttribute = $derived(
 		theme !== undefined || app.preferences.theme || mounted ? config.theme : undefined
+	);
+	// The chosen map ramp is page-wide: every map, diagram and legend paints with it.
+	$effect.pre(() => {
+		sequential.id = app.preferences.palette;
+	});
+	// Before mount the theme is unknown, so styles.css's default ramps paint.
+	const rampGradient = $derived(
+		themeAttribute ? sequentialGradient(themeAttribute, app.preferences.palette) : undefined
+	);
+	const demandRampGradient = $derived(
+		themeAttribute ? demandGradientFor(themeAttribute, app.preferences.palette) : undefined
 	);
 	onMount(() => {
 		mounted = true;
@@ -228,6 +241,14 @@
 
 <svelte:window onstorage={app.mapPrivacy.onStorage} />
 
-<div class="tellegen" data-theme={themeAttribute} bind:this={element}>
+<div
+	class="tellegen"
+	data-theme={themeAttribute}
+	data-glass={app.preferences.glass ? '' : undefined}
+	data-motion={app.preferences.motion ? '' : undefined}
+	style:--tellegen-ramp={rampGradient}
+	style:--tellegen-demand-ramp={demandRampGradient}
+	bind:this={element}
+>
 	{@render children?.()}
 </div>

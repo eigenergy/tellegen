@@ -298,13 +298,13 @@
 	text {
 		fill: var(--ink);
 		stroke: none;
-		font: var(--fs-label) var(--font-display);
+		font: var(--fs-label) var(--font-sans);
 	}
 	circle {
 		fill: var(--ink);
 	}
 	rect {
-		fill: var(--paper);
+		fill: var(--panel);
 	}
 	ul {
 		padding-left: var(--space-xl);

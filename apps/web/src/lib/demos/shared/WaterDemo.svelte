@@ -5,6 +5,7 @@
 	import type { IconLayerProps } from '@deck.gl/layers';
 	import {
 		BusColorLegend,
+		FONT_NARROW,
 		MapActionBar,
 		MapActionButton,
 		LearnMore,
@@ -589,7 +590,7 @@
 				})),
 				// Smaller on a phone, where the whole country is a few hundred pixels across.
 				getSize: compact ? 12 : 15,
-				fontFamily: 'IBM Plex Sans Variable, IBM Plex Sans, sans-serif',
+				fontFamily: FONT_NARROW,
 				fontWeight: 600,
 				background: true,
 				getBackgroundColor: plate,
@@ -718,11 +719,7 @@
 			--fs-title: 17px;
 			--fs-heading: 17px;
 			--fs-body: 15px;
-			--fs-data: 15px;
 			--fs-label: 14px;
-			--fs-control: 14px;
-			--fs-meta: 14px;
-			--fs-micro: 13px;
 		}
 		:global(html[data-page='water-demo']) .bar-key {
 			width: 300px;
@@ -789,7 +786,7 @@
 		bottom: calc(100% + 8px);
 		border-radius: var(--radius-control);
 		background: var(--panel);
-		box-shadow: var(--elev-menu);
+		box-shadow: var(--elev-1);
 		animation: aside-in var(--dur-med) var(--ease-out);
 	}
 	@keyframes aside-in {

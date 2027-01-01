@@ -122,6 +122,7 @@ export {
 	resolveBasemap
 } from './basemap.js';
 export { MAP_PALETTE } from './colors.js';
+export { FONT_NARROW, FONT_SANS, FONT_WIDE } from './fonts.js';
 export {
 	LOADING_AMBER,
 	LOADING_AT_LIMIT,
@@ -130,8 +131,16 @@ export {
 	LOADING_RED,
 	branchLoadingGradient,
 	scalarGradient,
-	scalarStops
+	scalarStops,
+	SEQUENTIAL_PALETTES,
+	sequentialGradient,
+	sequentialStops
 } from './colors.js';
+export {
+	DEFAULT_SEQUENTIAL_PALETTE,
+	SEQUENTIAL_PALETTE_IDS,
+	type SequentialPaletteId
+} from './palette.svelte.js';
 export { busColorScale, displayRange, lineLoadingKey } from './map-legend.js';
 export { ALL_MAP_LAYERS, busesForLayers, layerVisibility, resolveMapLayers } from './map-layers.js';
 export type { BusColorScale, LineLoadingStep, ScaleEnd } from './map-legend.js';

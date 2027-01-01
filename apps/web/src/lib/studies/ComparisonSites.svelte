@@ -187,7 +187,7 @@
 		min-width: 0;
 	}
 	input[type='search'] {
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		background: var(--raised);
 		color: var(--ink);
@@ -264,7 +264,7 @@
 	button {
 		justify-self: start;
 		background: var(--raised);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 4px 7px;
 		color: var(--ink);

@@ -1123,7 +1123,7 @@
 		font-size: calc(var(--s-title) * 0.92);
 		font-weight: 600;
 		letter-spacing: -0.01em;
-		color: var(--text-accent);
+		color: var(--accent);
 		text-decoration-thickness: 0.06em;
 		text-underline-offset: 0.18em;
 		overflow-wrap: anywhere;
@@ -1220,7 +1220,7 @@
 		place-items: center;
 		width: 44px;
 		height: 44px;
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: 50%;
 		background: var(--panel);
 		color: var(--ink);
@@ -1241,7 +1241,7 @@
 	}
 	nav button:focus-visible,
 	.url:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 

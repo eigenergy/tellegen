@@ -13,7 +13,7 @@
 </script>
 
 {#if cue}
-	<div class="placement-cue" role="status">{cue}</div>
+	<div class="placement-cue glass" role="status">{cue}</div>
 {/if}
 
 <style>
@@ -29,9 +29,9 @@
 		background: var(--panel);
 		border: 1px solid var(--accent);
 		border-radius: var(--radius-control);
-		color: var(--text-accent);
+		color: var(--accent);
 		font-size: 12px;
-		box-shadow: var(--elev-cue);
+		box-shadow: var(--elev-1);
 		pointer-events: none;
 		animation: cue-in var(--dur-fast) ease-out;
 	}

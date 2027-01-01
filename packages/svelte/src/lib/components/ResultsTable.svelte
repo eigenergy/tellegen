@@ -172,10 +172,10 @@
 	.toolbar input[type='search'] {
 		flex: 1;
 		min-width: 0;
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 		color: var(--ink);
-		background: var(--paper);
-		border: 1px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 5px 7px;
 	}
@@ -189,7 +189,7 @@
 		overflow: auto;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
-		font: 12px var(--font-mono);
+		font: 12px var(--font-sans);
 	}
 	.scroll:focus-visible {
 		outline: 2px solid var(--accent);
@@ -201,7 +201,7 @@
 		z-index: 1;
 		display: grid;
 		min-width: max-content;
-		background: var(--surface-control);
+		background: var(--raised);
 		border-bottom: 1px solid var(--line);
 	}
 	.head button {
@@ -275,10 +275,10 @@
 		background: var(--accent-soft);
 	}
 	.violation span:last-child {
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.warning span:last-child {
-		color: var(--text-accent);
+		color: var(--accent);
 	}
 	.inactive,
 	.missing,

@@ -292,11 +292,11 @@
 		box-sizing: border-box;
 		width: min(320px, calc(100vw - 24px));
 		padding: var(--space-lg) var(--space-xl) var(--space-md);
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
-		background: var(--surface-panel);
-		box-shadow: var(--elev-menu);
-		color: var(--text-primary);
+		background: var(--panel);
+		box-shadow: var(--elev-1);
+		color: var(--ink);
 		pointer-events: auto;
 		animation: rise-in var(--dur-med) var(--ease-out);
 	}
@@ -314,7 +314,7 @@
 		outline: none;
 	}
 	.card:focus-visible {
-		border-color: var(--focus-ring);
+		border-color: var(--accent);
 	}
 	h2 {
 		margin: 0 0 var(--space-2xs);
@@ -337,18 +337,18 @@
 	.count {
 		margin-right: auto;
 		margin-left: var(--space-xs);
-		font-size: var(--fs-meta);
+		font-size: var(--fs-label);
 		color: var(--text-tertiary);
 	}
 	button {
 		min-height: 32px;
 		padding: 5px 12px;
-		border: 1px solid var(--border-default);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		background: transparent;
-		color: var(--text-primary);
+		color: var(--ink);
 		font: inherit;
-		font-size: var(--fs-control);
+		font-size: var(--fs-label);
 		cursor: pointer;
 	}
 	button:hover {
@@ -365,7 +365,7 @@
 		color: var(--text-secondary);
 	}
 	button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	@keyframes fade-in {

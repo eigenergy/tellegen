@@ -426,7 +426,7 @@
 	.load-failed {
 		margin: 0 0 8px;
 		font-weight: 600;
-		color: var(--text-danger);
+		color: var(--alarm);
 	}
 	.load-actions {
 		display: flex;
@@ -442,7 +442,7 @@
 	}
 	.load-details pre {
 		margin: 4px 0 0;
-		font: var(--fs-control) / var(--lh-snug) var(--font-mono);
+		font: var(--fs-label) / var(--lh-snug) var(--font-sans);
 		color: var(--text-secondary);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
@@ -454,12 +454,12 @@
 		margin-bottom: 12px;
 	}
 	.view-mode button {
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		padding: 5px 10px;
-		font: 12px/1.4 var(--font-display);
+		font: 12px/1.4 var(--font-sans);
 		color: var(--ink);
-		background: var(--paper);
+		background: var(--panel);
 		cursor: pointer;
 	}
 	.view-mode button[aria-pressed='true'] {
@@ -467,7 +467,7 @@
 		background: var(--accent-soft);
 	}
 	.view-mode button:focus-visible {
-		outline: 2px solid var(--focus-ring);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 </style>
