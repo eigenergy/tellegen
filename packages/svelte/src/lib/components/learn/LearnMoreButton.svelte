@@ -65,7 +65,7 @@
 		align-items: center;
 		gap: var(--space-xs);
 		padding: var(--space-2xs) var(--space-sm);
-		border: 1px solid var(--line);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-control);
 		background: var(--raised);
 		color: var(--ink);

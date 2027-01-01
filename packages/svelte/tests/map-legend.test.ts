@@ -55,6 +55,10 @@ describe('bus colour scale', () => {
 			const scale = busColorScale({ mode: 'demand', label: 'Demand', unit: 'MW', values }, theme)!;
 			expect(scale.gradient).not.toBe(scalarGradient('demand', theme));
 			const { edges, colors } = scale.demand!;
+			// The no-demand swatch keeps its translucency in the legend.
+			const [r, g, b, a] = colors[0];
+			expect(a).toBeLessThan(255);
+			expect(scale.gradient).toContain(`rgb(${r} ${g} ${b} / ${+(a! / 255).toFixed(3)}) 0%`);
 			expect(edges).toEqual([100, 200]);
 			expect(colors).toEqual([0, 1, ...edges].map((v) => demandStepColor(v, edges, theme)));
 			for (let i = 1; i < colors.length; i++) {

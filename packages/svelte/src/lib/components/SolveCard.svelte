@@ -498,7 +498,7 @@
 		background: none;
 		font: inherit;
 		font-weight: 600;
-		color: var(--text-link, var(--accent));
+		color: var(--accent);
 		cursor: pointer;
 		min-height: 2.25rem;
 		min-width: 3rem;
@@ -515,7 +515,7 @@
 	}
 
 	button.text:hover {
-		color: var(--text-link, var(--accent));
+		color: var(--accent);
 		text-decoration: underline;
 	}
 

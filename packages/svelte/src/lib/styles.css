@@ -84,8 +84,9 @@
 		rgb(23 36 71) 100%
 	);
 
-	/* glass: popups over the map (data-glass on the root turns it on) */
-	--glass: rgb(var(--panel-rgb) / 0.74);
+	/* glass: popups over the map (data-glass on the root turns it on). At 90%
+	   every text token keeps 4.5:1 over the darkest or brightest map beneath. */
+	--glass: rgb(var(--panel-rgb) / 0.9);
 	--glass-blur: 14px;
 
 	/* type: Archivo in three widths (see the note above) */
@@ -245,7 +246,7 @@
 	--dyn-speed-over: #f08cd2;
 	--diagram-bus-stroke: var(--text-tertiary);
 	--mc-ground-stroke: var(--text-secondary);
-	--glass: rgb(var(--panel-rgb) / 0.7);
+	--glass: rgb(var(--panel-rgb) / 0.9);
 	--tellegen-ramp: linear-gradient(
 		90deg,
 		rgb(18 130 123),
@@ -312,7 +313,7 @@
 		--dyn-speed-over: #f08cd2;
 		--diagram-bus-stroke: var(--text-tertiary);
 		--mc-ground-stroke: var(--text-secondary);
-		--glass: rgb(var(--panel-rgb) / 0.7);
+		--glass: rgb(var(--panel-rgb) / 0.9);
 		--tellegen-ramp: linear-gradient(
 			90deg,
 			rgb(18 130 123),
@@ -338,18 +339,16 @@
 }
 
 /* Glass popups: translucent and blurred over the map when the viewer keeps the
-   setting on (the provider writes data-glass), opaque for anyone who asks the
-   system for less transparency. A backdrop-filter makes its element the
+   setting on, opaque for anyone who asks the system for less transparency (the
+   provider writes data-glass only when both allow it). A backdrop-filter makes its element the
    containing block of every fixed-position descendant, so a glass element that
    holds an open fixed child, such as a menu list with a submenu, adds `nesting`
    and stays opaque until the child closes. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-	@media not (prefers-reduced-transparency: reduce) {
-		.tellegen[data-glass] :where(.glass:not(.nesting), .deck-tooltip) {
-			background: var(--glass) !important;
-			-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
-			backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
-		}
+	.tellegen[data-glass] :where(.glass:not(.nesting), .deck-tooltip) {
+		background: var(--glass) !important;
+		-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+		backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
 	}
 }
 
