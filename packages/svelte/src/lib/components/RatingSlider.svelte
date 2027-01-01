@@ -71,10 +71,12 @@
 				<p class="pred dim">
 					Predicted <span class="mono">{signed(ctrl.predictedDeltaObj)}</span> $/h
 				</p>
-			{:else if ctrl.gradientScore && ctrl.isPerturbed(c)}
+			{:else if ctrl.solvedChange !== null && ctrl.isPerturbed(c)}
 				<p class="score">
-					<span>Predicted <span class="mono">{signed(ctrl.gradientScore.pred)}</span> $/h</span>
-					<span>Solved <span class="mono">{signed(ctrl.gradientScore.exact)}</span> $/h</span>
+					{#if ctrl.gradientScore}
+						<span>Predicted <span class="mono">{signed(ctrl.gradientScore.pred)}</span> $/h</span>
+					{/if}
+					<span>Solved <span class="mono">{signed(ctrl.solvedChange)}</span> $/h</span>
 				</p>
 			{/if}
 			{#if ctrl.committedRating !== 0}

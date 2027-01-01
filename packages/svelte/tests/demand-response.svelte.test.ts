@@ -98,6 +98,20 @@ function pendingRating() {
 	return { app, ctrl, c, study, first, release };
 }
 
+/** Holds every solve until `release`, as on a large case, so edits can land while one runs. */
+function holdCommits(
+	study: ReturnType<typeof host>['study'],
+	solution: Solution,
+	sensitivity: typeof column | typeof ratingColumn
+) {
+	const held: (() => void)[] = [];
+	study.commit.mockImplementation(
+		() =>
+			new Promise((resolve) => held.push(() => resolve({ solution, iterations: [], sensitivity })))
+	);
+	return () => held.splice(0).forEach((resume) => resume());
+}
+
 it('shows a fixed scale for a rating edit and clears the field when the display changes', () => {
 	const { ctrl, app, c, study } = host();
 	study.preview.mockResolvedValue({ objectiveDelta: -5 });
@@ -290,6 +304,53 @@ describe('demand response lifetime', () => {
 		app.selectedBus = 2;
 		expect(ctrl.gradientScore?.exact).toBe(5);
 		c.solution = { ...c.solution!, objective: 52 };
+		expect(ctrl.gradientScore).toBeNull();
+		ctrl.dispose();
+	});
+
+	it.each(['slider', 'typed value'] as const)(
+		'shows the solved change of a demand edit by %s made while the last one solves',
+		async (input) => {
+			const { c, ctrl, select, study } = host();
+			await select();
+			const release = holdCommits(study, { ...c.solution!, objective: 55 }, column);
+			ctrl.commitDelta(1);
+			expect(c.predictedObjective).not.toBeNull();
+			await vi.waitFor(() => expect(study.commit).toHaveBeenCalledOnce());
+			if (input === 'slider') {
+				ctrl.setSliderPreview(2);
+				ctrl.finishDemandInput(2);
+			} else ctrl.commitExactDemand(2);
+			// The first edit retired the point a prediction is read at.
+			expect(c.predictedObjective).toBeNull();
+			await vi.waitFor(() => expect(study.commit).toHaveBeenCalledTimes(2));
+			release();
+			await vi.waitFor(() => expect(c.solving).toBe(false));
+			expect(ctrl.committedDelta).toBe(2);
+			expect(ctrl.solvedChange).toBe(5);
+			expect(ctrl.gradientScore).toBeNull();
+			ctrl.dispose();
+		}
+	);
+
+	it('shows the solved change of a rating edit made while the last one solves', async () => {
+		const { app, c, ctrl, study } = host();
+		app.selectedBranch = 1;
+		c.sensitivity = ratingColumn;
+		study.preview.mockResolvedValue({ objectiveDelta: -6 });
+		const release = holdCommits(study, { ...c.solution!, objective: 44 }, ratingColumn);
+		ctrl.setRatingPreview(1);
+		await ctrl.commitRating(1);
+		expect(c.predictedObjective).toBe(-6);
+		await vi.waitFor(() => expect(study.commit).toHaveBeenCalledOnce());
+		ctrl.setRatingPreview(2);
+		ctrl.finishRatingInput(2);
+		await vi.waitFor(() => expect(study.commit).toHaveBeenCalledTimes(2));
+		expect(c.predictedObjective).toBeNull();
+		release();
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(ctrl.committedRating).toBe(2);
+		expect(ctrl.solvedChange).toBe(-6);
 		expect(ctrl.gradientScore).toBeNull();
 		ctrl.dispose();
 	});
