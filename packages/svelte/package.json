@@ -1,6 +1,6 @@
 {
   "name": "@tellegen/svelte",
-  "version": "0.12.8",
+  "version": "0.12.9",
   "description": "Svelte components for mapping power systems, opening local case files, and running power flow and optimal power flow in the browser.",
   "keywords": [
     "svelte",
@@ -76,7 +76,7 @@
     "pack:dry-run": "npm pack --dry-run --cache ../../node_modules/.cache/npm-pack"
   },
   "dependencies": {
-    "@tellegen/engine": "^0.12.5",
+    "@tellegen/engine": "^0.12.6",
     "katex": "^0.19.3"
   },
   "peerDependencies": {
