@@ -1710,7 +1710,7 @@ dependencies = [
  "memchr",
  "num-complex",
  "powerio-core",
- "quick-xml 0.43.0",
+ "quick-xml",
  "regex",
  "schemars",
  "serde",
@@ -1795,7 +1795,7 @@ dependencies = [
  "num-complex",
  "powerio-archive",
  "powerio-core",
- "quick-xml 0.43.0",
+ "quick-xml",
  "schemars",
  "serde",
  "serde_json",
@@ -1935,15 +1935,6 @@ dependencies = [
  "libm",
  "num-traits",
  "pulp",
-]
-
-[[package]]
-name = "quick-xml"
-version = "0.42.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
-dependencies = [
- "memchr",
 ]
 
 [[package]]
@@ -2495,7 +2486,7 @@ dependencies = [
  "powerio",
  "powerio-dist",
  "powerio-tx",
- "quick-xml 0.42.0",
+ "quick-xml",
  "schemars",
  "serde",
  "serde_json",
