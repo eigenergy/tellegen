@@ -262,6 +262,36 @@ test('a drag leaves the thumb at the same height and a new selection clears the 
 	await expect(page.locator('.demand-feedback .score')).toHaveCount(0);
 });
 
+test('the last of quick edits made during a slow solve shows its solved change', async ({
+	page
+}) => {
+	await open(page, smooth);
+	await expect(page.getByTestId('response-trace')).toBeVisible();
+	// Hold each edit at the worker boundary, as on a large case, so later edits arrive while
+	// the first one solves.
+	await page.evaluate(() => {
+		const post = Worker.prototype.postMessage;
+		Worker.prototype.postMessage = function (message: { op?: string }) {
+			if (message.op === 'study_replace_edits') setTimeout(() => post.call(this, message), 2000);
+			else post.call(this, message);
+		};
+	});
+	const score = page.locator('.demand-feedback .score');
+	const slider = page.getByLabel('Demand delta at selected bus');
+	await slider.focus();
+	for (let i = 0; i < 3; i += 1) await slider.press('ArrowRight');
+	// Only the first edit had a prediction.
+	await expect(score).toHaveText(/Solved [+−][\d.,]+ \$\/h$/);
+	await expect(score).not.toContainText('Predicted');
+	// A typed value set while the slider's edit solves.
+	await slider.press('ArrowRight');
+	await page.getByRole('spinbutton', { name: 'Exact change (MW)' }).fill('1');
+	await page.getByRole('button', { name: 'Set demand', exact: true }).click();
+	await expect(page.locator('.slider-head .val')).toHaveText('+1 MW');
+	await expect(score).toHaveText(/Solved [+−][\d.,]+ \$\/h$/);
+	await expect(score).not.toContainText('Predicted');
+});
+
 test('the exact entry and change readout preserve small edits', async ({ page }) => {
 	await open(page, smooth);
 	await change(page, 0.04);
