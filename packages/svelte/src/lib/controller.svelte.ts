@@ -1356,22 +1356,23 @@ export class Controller {
 		return committedPart + this.selectedLmp * step + 0.5 * this.selfSens * step * step;
 	});
 
-	// The last scored drag belongs to one edit and its accepted solution.
+	// The last committed edit belongs to one selection and its accepted solution.
 	// Re-selecting a different supplier or switching from a bus to a line
-	// must not move that comparison to the other equipment.
+	// must not move its change in cost to the other equipment.
 	private score = $state.raw<{
 		caseId: string;
 		target: SensTarget;
 		seq: number;
 		revision: string | null;
 	} | null>(null);
-	gradientScore = $derived.by(() => {
+	/** The change in cost from base that the solve of the selection's last edit
+	 * accepted, whether or not the edit had a prediction. Null while it solves. */
+	solvedChange = $derived.by(() => {
 		const c = this.activeSolvable;
 		if (
 			c?.solution?.limit_violations ||
 			c?.solution?.objective == null ||
 			c.baseSolution?.objective == null ||
-			c.predictedObjective == null ||
 			!this.score ||
 			this.score.caseId !== c.id ||
 			this.score.seq !== c.solveSeq ||
@@ -1384,8 +1385,14 @@ export class Controller {
 			c.solving
 		)
 			return null;
-		const exact = c.solution.objective - c.baseSolution.objective;
-		return { pred: c.predictedObjective, exact };
+		return c.solution.objective - c.baseSolution.objective;
+	});
+	/** The solved change beside the prediction made when the edit was committed.
+	 * An edit committed while an earlier one solves, or typed, has no prediction. */
+	gradientScore = $derived.by(() => {
+		const exact = this.solvedChange;
+		const pred = this.activeSolvable?.predictedObjective;
+		return exact === null || pred == null ? null : { pred, exact };
 	});
 
 	topMovers = $derived.by(() => {
@@ -2535,10 +2542,7 @@ export class Controller {
 		c.ratings = edit.ratings;
 		this.bumpRevision(c);
 		this.runSolve(c, target);
-		this.score =
-			c.predictedObjective != null && target
-				? { caseId: c.id, target, seq: c.solveSeq, revision: null }
-				: null;
+		this.score = target ? { caseId: c.id, target, seq: c.solveSeq, revision: null } : null;
 	}
 
 	commitDelta = (value: number) => {
