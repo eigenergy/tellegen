@@ -4,6 +4,12 @@ Written by release-plz from the commits between tags. Releases through 0.1.1,
 when all three surfaces moved together, are in the
 [root `CHANGELOG.md`](../../CHANGELOG.md).
 
+## [0.10.2](https://github.com/eigenergy/tellegen/compare/v0.10.1...v0.10.2) - 2027-01-01
+
+### Changed
+
+- Update PowerIO from 0.12.9 to 0.12.10 ([#795](https://github.com/eigenergy/tellegen/pull/795))
+
 ## [0.10.1](https://github.com/eigenergy/tellegen/compare/v0.10.0...v0.10.1) - 2026-12-30
 
 ### Added

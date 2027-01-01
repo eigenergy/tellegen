@@ -1,5 +1,11 @@
 # @tellegen/engine
 
+## 0.12.6
+
+### Patch Changes
+
+- [#795](https://github.com/eigenergy/tellegen/pull/795) [`e86ff8b`](https://github.com/eigenergy/tellegen/commit/e86ff8bdbd8bcb8de77bb04866e3eb21f674dcd7) Thanks [@samtalki](https://github.com/samtalki)! - Write compact PowerIO 0.12.10 modules in the browser engine and continue to read indented modules from earlier 0.12 releases.
+
 ## 0.12.5
 
 ### Patch Changes

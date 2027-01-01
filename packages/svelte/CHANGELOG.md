@@ -1,5 +1,21 @@
 # @tellegen/svelte
 
+## 0.12.9
+
+### Patch Changes
+
+- [#775](https://github.com/eigenergy/tellegen/pull/775) [`fdc07dc`](https://github.com/eigenergy/tellegen/commit/fdc07dce54c36a4e0188ae424508b059e0736587) Thanks [@samtalki](https://github.com/samtalki)! - A new look and three new settings. The kit's colours are one system: porcelain surfaces, cobalt for interaction and selection, amber for lines near their limit, one red at it, and amethyst and emerald for rises and falls; caution amber is now visible on the light map and control edges reach 3:1 contrast. Type is Archivo in three widths (`--font-sans`, `--font-wide` for headings and figures, `--font-narrow` for map labels; `FONT_SANS`, `FONT_WIDE` and `FONT_NARROW` for canvas text), on a 12/13/15/18/20/26 scale. The tokens have one name per role; the older names still resolve but are deprecated. Settings gains **Map colours** (Verdigris by default, Magma, Viridis, Cividis and Graphite, each with light and dark forms; `SEQUENTIAL_PALETTES`, `sequentialStops` and `sequentialGradient` are exported), **Translucent popups** and **Motion**: flow arrows move faster on lines carrying more power, a ring spreads from the bus whose price sensitivity is shown, and bus colours ease to a new solution. Learn notes number their sections and equations.
+
+- [#799](https://github.com/eigenergy/tellegen/pull/799) [`4e076d0`](https://github.com/eigenergy/tellegen/commit/4e076d04dfab944500eff027be238c7d516ed2af) Thanks [@samtalki](https://github.com/samtalki)! - Flow arrows carry on from where they are when a new solve changes their speed,
+  instead of jumping. Translucent popups now work in every browser with
+  backdrop-filter, not only those that report a reduced-transparency preference,
+  and are a little more opaque so text over dark or bright map areas stays
+  readable. Map and diagram labels, including those in hosts that import
+  `labelFont`, switch to the narrow face as soon as it loads. The no-demand
+  legend swatch keeps its translucency.
+- Updated dependencies [[`e86ff8b`](https://github.com/eigenergy/tellegen/commit/e86ff8bdbd8bcb8de77bb04866e3eb21f674dcd7)]:
+  - @tellegen/engine@0.12.6
+
 ## 0.12.8
 
 ### Patch Changes

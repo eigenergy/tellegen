@@ -1,6 +1,6 @@
 {
   "name": "@tellegen/engine",
-  "version": "0.12.5",
+  "version": "0.12.6",
   "description": "Browser engine for parsing power system cases, running power flow and optimal power flow, previewing and applying Study edits, and calculating sensitivities.",
   "keywords": [
     "power-flow",
