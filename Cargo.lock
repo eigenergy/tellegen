@@ -1658,9 +1658,9 @@ dependencies = [
 
 [[package]]
 name = "powerio"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95edb9fbfc6d9d890c813ac490111831cb75b7710bff57f8489d89160568c6ae"
+checksum = "b4a9824243c74b4f22e18b46bbf7961467c9a7a10f4567652e4437ed296f5237"
 dependencies = [
  "num-complex",
  "powerio-archive",
@@ -1677,9 +1677,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-archive"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a63ccf7a5deace8eeb77a90a36c54193cd0993382a34c7533b1f285d5a208a2"
+checksum = "75bde3e32a428c2a0f02e07a3bc883ae27c88d51d23bfc6658ebfc6533562fdd"
 dependencies = [
  "memchr",
  "powerio-core",
@@ -1688,9 +1688,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-core"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "357d9d57415bdb3dceaf97d2be1789c2c3e6acfe1c78d4d7a1ad1c86ead3e514"
+checksum = "ad7266e8a60daa68970729aad7f8637ea8eb2bfbde7a78d23382972c460457d4"
 dependencies = [
  "errno",
  "libc",
@@ -1703,9 +1703,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-dist"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eeac9760a49e3684291bce2c2af751dd0ce92a4df188c1d0939215c810e35f5b"
+checksum = "21900b28bcbf3d47683812f63f345643e0b5e9f3e184a179cd87042f606248cc"
 dependencies = [
  "memchr",
  "num-complex",
@@ -1721,9 +1721,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-matrix"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e65d77b2f2e3b4c8372f00a6b0f9ba1dc691f699f3f1687ae67a1d16e188d6c4"
+checksum = "bb382507f8fa9766aa1742bbd452fa754519bcde4bd8f216983a104cabfe4c91"
 dependencies = [
  "faer",
  "num-complex",
@@ -1744,9 +1744,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-prob"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6415cb30427a817241bd17b52883b944e2ec42e527b60df4948e0ae43a8bba7f"
+checksum = "85439d4e2173d6cd75f2c1c697f2e062907cc3e313a7eaa231d52af86ffe8da7"
 dependencies = [
  "powerio-core",
  "powerio-dist",
@@ -1759,9 +1759,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-synth"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af5029521e4b6779274bec3cf9887b378e361c0444af3aa60df4e8766d4efae5"
+checksum = "75f35c6a16abdfbeafe0be1915976167135c67be5ff80520ccde66fcc18938d0"
 dependencies = [
  "powerio-tx",
  "rand",
@@ -1771,9 +1771,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-tnd"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62cca721109deb3cef47b47edf755ed0a8eea8a9ba6cebdac33fe78a8630bffb"
+checksum = "c35c4e8c43ee3c0eae48a50c7b4da6f2acd7dcba01cb500b0f12a38acf31e30c"
 dependencies = [
  "num-complex",
  "powerio-core",
@@ -1786,9 +1786,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-tx"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25ed704ccfa570a887166193da1bcda3f5aebfd6b75634cf3e617d4f8526c56a"
+checksum = "a7c3c15ee7d292965baef65b8155cf5c771b7d2e0e0faa247010aabafb024838"
 dependencies = [
  "lexical-core",
  "memchr",
@@ -1806,9 +1806,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-water"
-version = "0.12.9"
+version = "0.12.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a70453c9ddc83457fb6a0700ddf2f646b52e8e49de08d67bd538383dad18cff"
+checksum = "16990df8d9f864f7e694df7fa11396afd020d0459ad9240764e5a260c5ce617c"
 dependencies = [
  "powerio-core",
  "schemars",
@@ -1939,9 +1939,9 @@ dependencies = [
 
 [[package]]
 name = "quick-xml"
-version = "0.42.0"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "encoding_rs",
  "memchr",
