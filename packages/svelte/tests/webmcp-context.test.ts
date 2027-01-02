@@ -103,6 +103,7 @@ function host() {
 		activeLocalId: null,
 		activeMultiId: null,
 		activeMulti: null,
+		preferences: { experimental: false },
 		selectedBus: null as number | null,
 		selectedBranch: null as number | null,
 		byId(id: string) {
