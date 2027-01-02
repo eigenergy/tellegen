@@ -27,6 +27,7 @@
 		band = null,
 		refLines = [],
 		unit,
+		timeUnit = 's',
 		xRange,
 		playhead,
 		highlight = null,
@@ -42,6 +43,8 @@
 		band?: TraceBand | null;
 		refLines?: { value: number; label: string }[];
 		unit: string;
+		/** The unit `time` is in, for the labels. */
+		timeUnit?: string;
 		xRange: [number, number];
 		playhead: number;
 		highlight?: string | null;
@@ -277,7 +280,7 @@
 		onkeydown={(e) => {
 			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 				e.preventDefault();
-				const d = (e.shiftKey ? 0.1 : step) * (e.key === 'ArrowLeft' ? -1 : 1);
+				const d = (e.shiftKey ? Math.max(0.1, step) : step) * (e.key === 'ArrowLeft' ? -1 : 1);
 				onseek?.(playhead + d);
 			} else if (e.key === 'Enter') {
 				const { i } = sampleAt(time, playhead);
@@ -297,21 +300,22 @@
 	></canvas>
 	<div class="axes" aria-hidden="true">
 		{#each yTicks as v (v)}
-			<span class="ytick" style:top="{yOf(v) - 7}px" style:width="{PAD_L - 4}px"
-				>{fmt(v, yTicks[1] - yTicks[0])}</span
-			>
+			<span class="ytick" style:top="{yOf(v) - 7}px" style:width="{PAD_L - 4}px">
+				{fmt(v, yTicks[1] - yTicks[0])}
+			</span>
 		{/each}
 		{#each xTicks as v (v)}
-			<span class="xtick" style:left="{xOf(v)}px" style:top="{PAD_T + plotH + 2}px"
-				>{fmt(v, xTicks[1] - xTicks[0])} s</span
-			>
+			<span class="xtick" style:left="{xOf(v)}px" style:top="{PAD_T + plotH + 2}px">
+				{fmt(v, xTicks[1] - xTicks[0])}
+				{timeUnit}
+			</span>
 		{/each}
 		<span class="unit">{unit}</span>
 		{#each refLines as r (r.label)}
 			{#if r.value >= yRange[0] && r.value <= yRange[1]}
-				<span class="ref" style:top="{yOf(r.value) - 12}px" style:right="{PAD_R + 2}px"
-					>{r.label}</span
-				>
+				<span class="ref" style:top="{yOf(r.value) - 12}px" style:right="{PAD_R + 2}px">
+					{r.label}
+				</span>
 			{/if}
 		{/each}
 		<div
@@ -327,9 +331,10 @@
 				style:top="{PAD_T}px"
 				style:height="{plotH}px"
 			></div>
-			<span class="tcur" style:left="{hoverX + 4}px" style:top="{PAD_T}px"
-				>{cursorT.toFixed(3)} s</span
-			>
+			<span class="tcur" style:left="{hoverX + 4}px" style:top="{PAD_T}px">
+				{cursorT.toFixed(timeUnit === 's' ? 3 : 2)}
+				{timeUnit}
+			</span>
 		{/if}
 		{#if drag}
 			<div

@@ -75,3 +75,26 @@ export function captureDrop(data: DataTransfer): (signal: AbortSignal) => Promis
 		return files;
 	};
 }
+
+/** The members of an uncompressed ZIP, as the engine writes a case's sources. */
+export function storedZipFiles(zip: Uint8Array): { path: string; bytes: Uint8Array }[] {
+	const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+	const invalid = () => new Error('The kept case files could not be read');
+	let end = zip.length - 22;
+	while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+	if (end < 0) throw invalid();
+	const files: { path: string; bytes: Uint8Array }[] = [];
+	let at = view.getUint32(end + 16, true);
+	for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+		if (view.getUint32(at, true) !== 0x02014b50 || view.getUint16(at + 10, true) !== 0)
+			throw invalid();
+		const size = view.getUint32(at + 24, true);
+		const nameLength = view.getUint16(at + 28, true);
+		const path = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength));
+		const local = view.getUint32(at + 42, true);
+		const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+		files.push({ path, bytes: zip.subarray(start, start + size) });
+		at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+	}
+	return files;
+}

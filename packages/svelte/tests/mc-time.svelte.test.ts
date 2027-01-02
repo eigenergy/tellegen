@@ -1,0 +1,147 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ImportedCollectionCase } from '@tellegen/engine';
+import type { McSimulationProgress } from '@tellegen/engine/simulation';
+import { storedZip } from '../../../apps/web/tests/fixtures/collection-zip.js';
+import { storedZipFiles } from '../src/lib/collection-files.js';
+import { CollectionImport } from '../src/lib/collection-import.svelte.js';
+import { McTimeSimulation, type McTimeSource } from '../src/lib/controller/mc-time.svelte.js';
+import { graph, info, rows } from './mc-time-fixture.js';
+
+function fakeRun() {
+	let completed = 0;
+	let stopped = false;
+	const at = (): McSimulationProgress =>
+		({
+			completed_steps: completed,
+			status: completed === rows.length ? 'finished' : 'running',
+			totals: {}
+		}) as McSimulationProgress;
+	return {
+		info,
+		channelsAt: (step: number) => rows[step],
+		series: () => Float64Array.from({ length: completed }, (_, k) => 3600 * (k + 1)),
+		stop: vi.fn(() => (stopped = true)),
+		free: vi.fn(),
+		async run(options: { maxSteps?: number; onProgress?: (p: McSimulationProgress) => void }) {
+			stopped = false;
+			const end = Math.min(rows.length, completed + (options.maxSteps ?? Infinity));
+			while (completed < end) {
+				await Promise.resolve();
+				completed++;
+				options.onProgress?.(at());
+				if (stopped) break;
+			}
+			return at();
+		}
+	};
+}
+function simulation() {
+	const made: { run: ReturnType<typeof fakeRun>; request: unknown }[] = [];
+	const owner = $state({
+		graph,
+		mcOptions: { max_iterations: 50 },
+		selectedBusId: null as string | null,
+		selectedEdgeId: null as string | null
+	});
+	const time = new McTimeSimulation(
+		owner as never,
+		(async (_f: unknown, _m: unknown, r: unknown) => {
+			const run = fakeRun();
+			made.push({ run, request: r });
+			return run;
+		}) as never
+	);
+	time.source = { main: 'a.dss', files: () => [] };
+	return { time, owner, made };
+}
+
+describe('a time simulation of a case', () => {
+	it('runs, goes on after a shortened run, and starts again after a changed setting', async () => {
+		const { time, owner, made } = simulation();
+		await time.choose(() => true);
+		expect(time.info?.step_count).toBe(3);
+		time.steps = 2;
+		await time.run();
+		expect([time.completed, time.resumes, time.stepIndex]).toEqual([2, true, 1]);
+		time.seek(0);
+		expect(time.stepAt(7000)).toBe(0);
+		time.steps = null;
+		await time.run();
+		expect([time.completed, time.finished, made.length]).toEqual([3, true, 1]);
+		expect(time.colors?.size).toBe(2);
+
+		owner.selectedBusId = 'lv';
+		expect(time.selected?.traces).toHaveLength(1);
+		expect(time.stale).toBe(false);
+		time.everyBus = false;
+		expect(time.stale).toBe(true);
+		await time.run();
+		expect(made).toHaveLength(2);
+		expect(made[0].run.free).toHaveBeenCalled();
+		expect(made[1].request).toMatchObject({ record: { voltages: ['lv'] } });
+	});
+
+	it('hides with the experimental switch, and keeps the steps of a stopped run', async () => {
+		const { time, made } = simulation();
+		let on = $state(true);
+		await time.choose(() => on);
+		const running = time.run();
+		time.stop();
+		await running;
+		expect(made[0].run.stop).toHaveBeenCalled();
+		expect(time.completed).toBe(1);
+		on = false;
+		expect([time.active, time.completed, time.colors]).toEqual([false, 0, null]);
+		time.close();
+		expect(made[0].run.free).toHaveBeenCalled();
+	});
+
+	it('keeps the reason of a script that cannot run', async () => {
+		const time = new McTimeSimulation(
+			{ graph, mcOptions: {}, selectedBusId: null, selectedEdgeId: null } as never,
+			(async () => {
+				throw new Error('RegControl.tap is on');
+			}) as never
+		);
+		time.source = { main: 'a.dss', files: () => [] };
+		await time.choose(() => true);
+		expect([time.error, time.phase, time.info]).toEqual(['RegControl.tap is on', 'idle', null]);
+	});
+});
+
+it('keeps the files of an OpenDSS case for its simulation', async () => {
+	const bytes = new Uint8Array(storedZip({ 'a/Master.dss': 'clear', 'a/day.csv': '1\n2' }));
+	const session = {
+		inspection: {
+			entries: [{ path: 'a/Master.dss', bytes: 5 }],
+			candidates: ['a/Master.dss', 'a/Other.dss'].map((primary) => ({
+				selection: { primary, format: 'dss' },
+				status: 'selectable'
+			}))
+		},
+		ingest: async () => ({ kind: 'multiconductor', payload: {} }) as ImportedCollectionCase,
+		sourceZip: vi.fn(async () => bytes),
+		originalZip: vi.fn(),
+		free: vi.fn(),
+		cancel: vi.fn()
+	};
+	const sources: (McTimeSource | undefined)[] = [];
+	const model = new CollectionImport((_label, _result, source) => sources.push(source), {
+		zip: vi.fn(),
+		files: async () => session
+	} as never);
+	await model.start(async () => [
+		{ path: 'a/Master.dss', file: new File(['clear'], 'Master.dss') }
+	]);
+	model.rows.forEach((row) => (row.checked = true));
+	await model.importSelected();
+	model.close();
+	expect(session.sourceZip).toHaveBeenCalledTimes(1);
+	expect(sources.map((s) => s?.main)).toEqual(['a/Master.dss', 'a/Other.dss']);
+	const files = sources[0]!.files();
+	expect(files.map((f) => [f.path, new TextDecoder().decode(f.bytes)])).toEqual([
+		['a/Master.dss', 'clear'],
+		['a/day.csv', '1\n2']
+	]);
+	expect(() => storedZipFiles(new Uint8Array(30))).toThrow('could not be read');
+});

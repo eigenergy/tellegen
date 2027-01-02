@@ -1,0 +1,268 @@
+<script lang="ts">
+	/** A distribution time simulation (experimental) in the case panel: what the
+	 * script asks for, the run, and its results in numbers. */
+	import { getActionHandler, getAppState } from '../context.svelte.js';
+	import type { MulticonductorCase } from '../state.svelte.js';
+	import { durationLabel, elapsedLabel } from '../water.svelte.js';
+	import McTimeChart from './McTimeChart.svelte';
+
+	let {
+		mc,
+		busy = false,
+		onsettings
+	}: { mc: MulticonductorCase; busy?: boolean; onsettings: () => void } = $props();
+
+	const app = getAppState();
+	const onAction = getActionHandler();
+	const sim = $derived(mc.time);
+	const totals = $derived(sim.completed ? sim.progress?.totals : undefined);
+	const extremes = $derived([
+		{ label: 'Lowest load voltage', at: totals?.lowest_load_voltage },
+		{ label: 'Highest load voltage', at: totals?.highest_load_voltage }
+	]);
+	/** Watts or watt-hours in the thousands that read well. */
+	const kilo = (value: number, unit: 'W' | 'Wh') =>
+		Math.abs(value) >= 1e6
+			? `${(value / 1e6).toPrecision(4)} M${unit}`
+			: `${(value / 1e3).toPrecision(4)} k${unit}`;
+	const share = $derived(
+		totals && totals.source_energy_wh.re > 0
+			? ` (${((100 * totals.loss_energy_wh.re) / totals.source_energy_wh.re).toFixed(1)}% of supply)`
+			: ''
+	);
+</script>
+
+<section aria-label="Time simulation">
+	{#if sim.phase === 'reading'}
+		<p role="status">Reading the script…</p>
+	{:else if sim.info}
+		<p>
+			{sim.info.step_count.toLocaleString('en-US')} steps of {durationLabel(sim.info.step_s)},
+			{durationLabel(sim.duration)} in all
+		</p>
+		{#if sim.info.warnings.length}
+			<details>
+				<summary>Import notes ({sim.info.warnings.length})</summary>
+				<ul>
+					{#each sim.info.warnings as warning, i (i)}<li>{warning}</li>{/each}
+				</ul>
+			</details>
+		{/if}
+	{/if}
+	{#if mc.mcLoadEdits.length}
+		<p>Edited loads are not included. The simulation reads the script.</p>
+	{/if}
+
+	<details open={!sim.completed}>
+		<summary>Simulation settings</summary>
+		<fieldset disabled={sim.phase !== 'idle' || busy}>
+			<label>
+				Record voltages at
+				<select bind:value={sim.everyBus}>
+					<option value={true}>Every bus</option>
+					<option value={false}>The selected bus</option>
+				</select>
+			</label>
+			<label>
+				Steps to run
+				<input type="number" min="1" step="1" placeholder="All" bind:value={sim.steps} />
+			</label>
+			<label class="check">
+				<input type="checkbox" bind:checked={sim.controlsOff} />
+				Run without automatic controls
+			</label>
+			<button class="plain" type="button" onclick={onsettings}>Power flow settings</button>
+		</fieldset>
+	</details>
+	{#if sim.stepsProblem}<p role="alert">{sim.stepsProblem}</p>{/if}
+	{#if sim.stale && sim.completed}
+		<p>The settings changed. These results are from the earlier settings.</p>
+	{/if}
+	{#if sim.error}<p role="alert">{sim.error}</p>{/if}
+	{#if sim.failure}
+		<p role="alert">
+			Step {sim.failure.step_index + 1} ({elapsedLabel(sim.failure.sample_time_s)}) did not solve:
+			{sim.failure.message}. The steps before it are kept.
+		</p>
+	{/if}
+
+	<div class="actions">
+		{#if sim.phase === 'running'}
+			<span role="status">{sim.completed} of {sim.info?.step_count} steps</span>
+			<button
+				type="button"
+				onclick={() => {
+					onAction?.('stop');
+					sim.stop();
+				}}
+			>
+				Stop
+			</button>
+		{:else}
+			<button
+				type="button"
+				class="primary"
+				disabled={sim.phase !== 'idle' || busy || !!sim.stepsProblem}
+				onclick={() => {
+					onAction?.('analysis');
+					void sim.run();
+				}}
+			>
+				{sim.resumes ? 'Continue' : sim.completed ? 'Run again' : 'Run simulation'}
+			</button>
+		{/if}
+	</div>
+
+	{#if totals}
+		<dl aria-label="Simulation results">
+			{#each extremes as { label, at } (label)}
+				{#if at}
+					<div>
+						<dt>{label}</dt>
+						<dd>
+							<button class="plain" type="button" onclick={() => sim.show(at)}>
+								{at.voltage_pu.toFixed(4)} pu at {at.bus}, {elapsedLabel(at.sample_time_s)}
+							</button>
+						</dd>
+					</div>
+				{/if}
+			{/each}
+			{#if totals.peak_source_power}
+				{@const peak = totals.peak_source_power}
+				<div>
+					<dt>Peak supply</dt>
+					<dd>
+						<button class="plain" type="button" onclick={() => sim.seek(peak.step_index)}>
+							{kilo(peak.p_w, 'W')}, {elapsedLabel(peak.sample_time_s)}
+						</button>
+					</dd>
+				</div>
+			{/if}
+			<div>
+				<dt>Energy supplied</dt>
+				<dd>{kilo(totals.source_energy_wh.re, 'Wh')}</dd>
+			</div>
+			<div>
+				<dt>Feeder losses</dt>
+				<dd>{kilo(totals.loss_energy_wh.re, 'Wh')}{share}</dd>
+			</div>
+			{#if totals.retried_steps}
+				<div>
+					<dt>Steps solved on a second try</dt>
+					<dd>{totals.retried_steps}</dd>
+				</div>
+			{/if}
+		</dl>
+		{#if mc.selectedBusId === null}
+			<p>Select a bus to see its voltages over time.</p>
+		{:else if app.compactLayout}
+			<McTimeChart {mc} />
+		{/if}
+	{/if}
+</section>
+
+<style>
+	section {
+		font-size: 13px;
+	}
+	p,
+	details {
+		margin: 0 0 8px;
+		color: var(--text-secondary);
+		font-size: 12px;
+		line-height: 1.5;
+	}
+	p[role='alert'] {
+		color: var(--ink);
+		overflow-wrap: anywhere;
+	}
+	summary {
+		cursor: pointer;
+	}
+	ul {
+		max-height: 160px;
+		margin: 6px 0;
+		padding-left: 18px;
+		overflow: auto;
+		overflow-wrap: anywhere;
+	}
+	fieldset {
+		display: grid;
+		gap: 8px;
+		margin: 8px 0 10px;
+		color: var(--ink);
+		font-size: 13px;
+		padding: 0;
+		border: 0;
+	}
+	label {
+		display: flex;
+		gap: 10px;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.check {
+		justify-content: flex-start;
+	}
+	select,
+	input[type='number'] {
+		width: 130px;
+		box-sizing: border-box;
+		padding: 5px 6px;
+		font: inherit;
+		color: var(--ink);
+		background: var(--panel-bg);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-control);
+	}
+	.actions {
+		display: flex;
+		gap: 10px;
+		align-items: center;
+		margin: 10px 0;
+	}
+	button {
+		padding: 7px 11px;
+		font: inherit;
+		color: var(--ink);
+		cursor: pointer;
+		background: transparent;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-control);
+	}
+	button:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	button.primary {
+		background: var(--accent-fill);
+		border-color: var(--accent-fill);
+		color: var(--on-accent);
+	}
+	button.plain {
+		padding: 0;
+		border: 0;
+		text-align: left;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	button:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	dl {
+		margin: 0 0 8px;
+	}
+	dl div {
+		padding: 4px 0;
+	}
+	dt {
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
+	dd {
+		margin: 0;
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
+	}
+</style>

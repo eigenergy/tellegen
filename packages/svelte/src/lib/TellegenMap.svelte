@@ -538,7 +538,11 @@
 	// A multiconductor bus is badged by its dominant attachment role (source,
 	// then generator, IBR, load, shunt); a bus with none stays neutral. The full
 	// per-terminal attachment list expands in the selection overlay.
-	function multiBusFill(b: PlacedMultiBus): [number, number, number, number] {
+	function multiBusFill(
+		b: PlacedMultiBus,
+		voltages: ReadonlyMap<string, RGBA> | null
+	): [number, number, number, number] {
+		if (voltages) return voltages.get(b.id) ?? busNeutral;
 		const primary = b.attachmentKinds[0];
 		return primary ? attachmentColor(primary) : busNeutral;
 	}
@@ -2016,6 +2020,8 @@
 			if (c.coordsKind !== 'geographic' || !c.view) continue;
 			const selectedId = c.id === app.activeMultiId ? c.selectedBusId : null;
 			const selectedEdgeId = c.id === app.activeMultiId ? c.selectedEdgeId : null;
+			// The shown step of a time simulation colours the buses by voltage.
+			const voltages = c.time.colors;
 			layers.push(
 				new PathLayer<PlacedMultiEdge>({
 					id: `multi-edges-${c.id}`,
@@ -2080,7 +2086,7 @@
 					getRadius: (b) => busRadiusFor(app.busSizing, Math.max(b.load_kw, b.gen_kw)),
 					radiusUnits: 'pixels',
 					radiusMinPixels: 3,
-					getFillColor: (b) => multiBusFill(b),
+					getFillColor: (b) => multiBusFill(b, voltages),
 					stroked: true,
 					billboard: true,
 					getLineColor: (b) =>
@@ -2103,6 +2109,7 @@
 					},
 					updateTriggers: {
 						getRadius: [app.busSizing],
+						getFillColor: [voltages],
 						getLineColor: [selectedId, theme],
 						getLineWidth: [selectedId]
 					}

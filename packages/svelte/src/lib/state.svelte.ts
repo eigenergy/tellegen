@@ -45,6 +45,7 @@ import { errorEntry, type ErrorContext, type LogEntryInput, MessageLog } from '.
 import { graphInputs, type GraphInputs } from './diagram/graph-inputs.js';
 import { buildSearchIndex, type SearchIndex } from './diagram/search.js';
 import { DistributionOpf } from './controller/mc-opf.svelte.js';
+import { McTimeSimulation } from './controller/mc-time.svelte.js';
 import { snapshotFromMcPf, type ResultSnapshot } from './diagram/snapshot.js';
 
 export type SolveBackend =
@@ -374,6 +375,7 @@ export interface McEditTiming extends McPfCallTiming {
 /** A conductor-resolved case with retained electrical inputs and terminal results. */
 export class MulticonductorCase {
 	readonly dispatch = new DistributionOpf(this);
+	readonly time = new McTimeSimulation(this);
 	settings = new CaseSettings();
 	readonly hosted: boolean;
 	distribution: CaseSummary['distribution'] = $state.raw(undefined);

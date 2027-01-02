@@ -180,6 +180,36 @@ iteration limit. Such a step has the status `ConvergedWithLowerDamping`, and the
 next step starts with the original settings. If every attempt fails, the run
 stops and keeps the completed steps and the last converged voltages.
 
+## Simulate an OpenDSS time run in the app
+
+This is experimental. Open the folder of an OpenDSS time study, with its main
+script, profiles and other files together, or a ZIP of it. Choose the main
+script. A script that sets a daily, yearly, duty-cycle or time mode opens
+without a power flow, because its profiles set the loads.
+
+1. In **Settings**, enable **Experimental features**.
+2. In the **Network** panel, set **Calculation** to **Time simulation**. The
+   panel shows the number and length of the steps, and what the import changed.
+   If the script cannot run, it shows the reason.
+3. Select **Run simulation**. Results appear as they are solved. **Stop** keeps
+   the solved steps, and **Continue** goes on from there. To try the start of a
+   long study first, enter a number under **Steps to run**.
+
+The playback bar plays the run or moves to any step. With the slider in focus,
+the arrow keys move one step, Page Up and Page Down a tenth of the run, and Home
+and End to either end. Space plays and pauses.
+
+Each bus is coloured by the phase furthest from its rated voltage. The scale is
+the same for the whole run, and it is not a limit. The rated voltage comes from
+the transformer windings and sources. A network without one stays grey. Select
+a bus to see its phase voltages over time. **Go to lowest** and **Go to
+highest** show the load voltage extremes, where and when they occur.
+
+A simulation reads the original files. It does not include load edits made in
+the app, and it is not saved in a Study. Recording every bus of a large network
+for a year can exceed the memory limit. Record only the selected bus in that
+case.
+
 ## Simulate an OpenDSS time run from the command line
 
 ```sh

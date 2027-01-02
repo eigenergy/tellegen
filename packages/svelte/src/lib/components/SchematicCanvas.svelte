@@ -252,11 +252,12 @@
 			? dispatch
 				? dispatchPowers(dispatch, mc.dispatch.view)
 				: null
-			: mc.overviewResult
+			: mc.overviewResult && !mc.time.active
 				? elementPowers(mc.overviewResult)
 				: null
 	);
-	const snapshot = $derived(mc.overviewSnapshot);
+	/** A time simulation colours the buses itself; the power flow's numbers would not match it. */
+	const snapshot = $derived(mc.time.active ? null : mc.overviewSnapshot);
 	/** Equipment symbols on the shown layout: branch symbols interrupt their line. */
 	const equipment = $derived(shown ? schematicEquipment(graph, geometry) : null);
 	/** Symbols draw once they are legible (a glyph about 6 px across); below that the plain lines
@@ -642,8 +643,9 @@
 		})
 	);
 	const busColours = $derived(
-		graph.buses.map((_, i): RGBA => {
+		graph.buses.map((bus, i): RGBA => {
 			if (!live.buses[i]) return DEAD;
+			if (mc.time.colors) return mc.time.colors.get(bus.id) ?? MISSING_COLOUR;
 			if (overlay) return overlay.buses[i]?.color ?? MISSING_COLOUR;
 			if (colour !== 'voltage-band' || !snapshot) return palette.ink;
 			const t = worstBand(snapshot.buses[i].pairs);
@@ -668,7 +670,8 @@
 			compact: panels.compact,
 			top: panels.top,
 			dockWidth: (side) => panels.dockWidth(side),
-			sheetInset: app.sheetInset
+			sheetInset: app.sheetInset,
+			dockInset: app.dockInset
 		});
 
 	function fitInsets() {
@@ -730,6 +733,7 @@
 			live,
 			edgeColours,
 			busColours,
+			busesMeasured: !!mc.time.colors,
 			edgeMv,
 			snapshot,
 			powers,

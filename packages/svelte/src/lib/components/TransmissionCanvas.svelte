@@ -257,6 +257,8 @@
 	const feeder = $derived(
 		distributionGraph && app.activeMulti?.id === caseId ? app.activeMulti : null
 	);
+	/** The bus colours at the shown step of the feeder's time simulation. */
+	const feederVoltages = $derived(feeder?.time.colors ?? null);
 	async function showPhases() {
 		if (!feeder) return;
 		feeder.schematic = true;
@@ -652,6 +654,10 @@
 		const n = graph.busId.length;
 		const out = new Uint8Array(n * 4);
 		for (let i = 0; i < n; i++) {
+			if (feederVoltages) {
+				out.set(feederVoltages.get(network.buses[i].uid ?? '') ?? [172, 179, 188, 200], i * 4);
+				continue;
+			}
 			let c: RGBA = [busLevels[i * 4], busLevels[i * 4 + 1], busLevels[i * 4 + 2], 255];
 			if (focusEntry >= 0 && legend.entryOf(graph.kv[i]) !== focusEntry) c = [c[0], c[1], c[2], 40];
 			if ((resultsOn || operatingOn || economicsOn) && display && domain) {
@@ -795,7 +801,11 @@
 	}
 
 	const selectedBus = $derived(
-		app.selectedBus === null ? -1 : (graph.index.get(app.selectedBus) ?? -1)
+		feederVoltages
+			? network.buses.findIndex((b) => b.uid === feeder?.selectedBusId)
+			: app.selectedBus === null
+				? -1
+				: (graph.index.get(app.selectedBus) ?? -1)
 	);
 	const selectedEdge = $derived(
 		app.selectedBranch === null ? -1 : (graph.branchIndex.get(app.selectedBranch) ?? -1)
@@ -915,7 +925,8 @@
 				(side === 'right' && summaryDocked
 					? SUMMARY_WIDTH + (panels.dockWidth('right') ? 16 : 0)
 					: 0),
-			sheetInset: app.sheetInset
+			sheetInset: app.sheetInset,
+			dockInset: app.dockInset
 		});
 	/** The deepest zoom for this drawing, whatever its units (see `maxZoomFor`). */
 	const maxZoom = $derived(maxZoomFor(geometry.bounds));
@@ -1645,7 +1656,8 @@
 			height,
 			panels.dockWidth('left'),
 			panels.dockWidth('right'),
-			app.sheetInset
+			app.sheetInset,
+			app.dockInset
 		];
 		if (!deck || width <= 0 || height <= 0 || !graph.busId.length) return;
 		untrack(() => {
@@ -1703,7 +1715,8 @@
 				return;
 			}
 			const p = selectionPoint();
-			if (p) bringIntoView(p, true);
+			// A time simulation colours the whole feeder, so it stays in view.
+			if (p) bringIntoView(p, !feederVoltages);
 		});
 	});
 

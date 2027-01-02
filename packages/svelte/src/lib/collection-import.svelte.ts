@@ -7,7 +7,8 @@ import {
 	type CollectionSelection,
 	type ImportedCollectionCase
 } from '@tellegen/engine';
-import { validateCollectionFiles, type NamedUpload } from './collection-files.js';
+import { storedZipFiles, validateCollectionFiles, type NamedUpload } from './collection-files.js';
+import type { McTimeSource } from './controller/mc-time.svelte.js';
 
 export interface CollectionRow {
 	id: number;
@@ -50,6 +51,8 @@ export class CollectionImport {
 	rows = $state<CollectionRow[]>([]);
 	collections = $state<{ id: number; label: string; inspection: CollectionInspection }[]>([]);
 	private sessions = new Map<number, Session>();
+	/** Each collection's files as one ZIP, shared by the cases opened from it. */
+	private sources = new Map<number, Promise<Uint8Array | null>>();
 	private abort: AbortController | null = null;
 	private generation = 0;
 	private sequence = 0;
@@ -58,7 +61,11 @@ export class CollectionImport {
 	private opened = $state<string[]>([]);
 
 	constructor(
-		private readonly accept: (label: string, result: ImportedCollectionCase) => void,
+		private readonly accept: (
+			label: string,
+			result: ImportedCollectionCase,
+			source?: McTimeSource
+		) => void,
 		private readonly acquire: Factory = factory,
 		private readonly onImportFailure?: () => void
 	) {}
@@ -257,8 +264,12 @@ export class CollectionImport {
 				this.progress = `Importing ${row.label} (${index + 1}/${selected.length})…`;
 				try {
 					const result = await this.sessions.get(row.session)!.ingest(this.selection(row));
-					this.check(generation);
-					this.accept(row.label, result);
+					const source = await this.scriptSource(row, result);
+					if (generation !== this.generation) {
+						if (result.kind === 'multiconductor') result.payload.input?.free();
+						this.check(generation);
+					}
+					this.accept(row.label, result, source);
 					row.checked = false;
 					const reason =
 						result.kind === 'multiconductor' ? result.payload.mc_pf_unavailable_reason : null;
@@ -277,6 +288,26 @@ export class CollectionImport {
 		} finally {
 			if (generation === this.generation) this.busy = false;
 		}
+	}
+
+	/** The files of an OpenDSS case, which a time simulation reads again. A case
+	 * opens without them when they cannot be kept. */
+	private async scriptSource(
+		row: CollectionRow,
+		result: ImportedCollectionCase
+	): Promise<McTimeSource | undefined> {
+		const main = row.selection.primary;
+		if (result.kind !== 'multiconductor' || row.format.trim() !== 'dss' || !main) return;
+		let zip = this.sources.get(row.session);
+		if (!zip) {
+			zip = this.sessions
+				.get(row.session)!
+				.sourceZip(this.selection(row), 'project')
+				.catch(() => null);
+			this.sources.set(row.session, zip);
+		}
+		const bytes = await zip;
+		return bytes ? { main, files: () => storedZipFiles(bytes) } : undefined;
 	}
 
 	selection(row: CollectionRow): CollectionSelection {
@@ -315,6 +346,7 @@ export class CollectionImport {
 		this.abort = null;
 		for (const session of this.sessions.values()) session.cancel();
 		this.sessions.clear();
+		this.sources.clear();
 		this.open = false;
 		this.busy = false;
 		this.rows = [];

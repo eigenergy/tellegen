@@ -21,6 +21,7 @@
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
 	import WaterToolAccess from './components/WaterToolAccess.svelte';
+	import McTimeTimeline from './components/McTimeTimeline.svelte';
 	import WaterTimeline from './components/WaterTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
@@ -90,6 +91,10 @@
 		app.mode === 'dynamics' && !!dyn.current?.run && dyn.current.localId === app.activeLocal?.id
 	);
 	const waterShown = $derived(!app.studyView && !dynamicsShown && !!app.activeWater?.run);
+	const mcTimeShown = $derived(
+		!app.studyView && !dynamicsShown && !waterShown && !!app.activeMulti?.time.completed
+	);
+	const docked = $derived(dynamicsShown || waterShown || mcTimeShown);
 	$effect(() => {
 		dyn.theme = config.theme;
 	});
@@ -97,6 +102,7 @@
 	$effect(() => {
 		if (!app.dynamicsEnabled) untrack(() => dyn.player.pause());
 		if (!app.waterEnabled) untrack(() => ctrl.water.pause());
+		if (!app.preferences.experimental) for (const c of untrack(() => app.multiCases)) c.time.stop();
 	});
 	/** Phone with a panel open: the playback bar sits flush on the bottom edge and the
 	 * sheet stands on top of it, so the bar never covers the sheet's content. */
@@ -104,8 +110,8 @@
 	// What the playback dock covers, from the bottom edge (it sits 12 px up,
 	// with room for each compact timeline, flush under an open sheet).
 	$effect(() => {
-		const gap = app.compactLayout ? (sheetOpen ? 0 : waterShown ? 8 : 40) : 12;
-		app.dockInset = (dynamicsShown || waterShown) && timelineHeight > 0 ? timelineHeight + gap : 0;
+		const gap = app.compactLayout ? (sheetOpen ? 0 : waterShown || mcTimeShown ? 8 : 40) : 12;
+		app.dockInset = docked && timelineHeight > 0 ? timelineHeight + gap : 0;
 	});
 	// Chrome anchored at the bottom (toasts, map controls, the host app's own
 	// notices outside this shell) clears the dock through this variable.
@@ -122,7 +128,7 @@
 	$effect(() => {
 		const open = app.dockInset > 0;
 		if (open && !dockFramed) {
-			const id = untrack(() => app.activeLocal?.id);
+			const id = untrack(() => app.activeLocal?.id ?? app.activeMulti?.id);
 			if (id) void app.requestFrame(id);
 		}
 		dockFramed = open;
@@ -227,7 +233,7 @@
 <!-- The side panels end above the map's control row (zoom, attribution,
      diagram), which sits on the dock while it is open. -->
 <main
-	style:--tellegen-dock-bottom={dynamicsShown && !app.compactLayout
+	style:--tellegen-dock-bottom={(dynamicsShown || mcTimeShown) && !app.compactLayout
 		? `${app.dockInset + 8 + MAP_CONTROL_ROW}px`
 		: undefined}
 >
@@ -279,6 +285,8 @@
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
 	{:else if waterShown}
 		<WaterTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
+	{:else if mcTimeShown}
+		<McTimeTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
 	{/if}
 	<LogPanel />
 	<SettingsPanel />

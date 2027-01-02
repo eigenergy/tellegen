@@ -160,6 +160,8 @@ export interface SchematicScene {
 	live: { edges: ArrayLike<boolean | number>; buses: ArrayLike<boolean | number> };
 	edgeColours: RGBA[];
 	busColours: RGBA[];
+	/** The bus colours show a result even if `colour` is `none`. */
+	busesMeasured?: boolean;
 	edgeMv: Uint8Array;
 	snapshot: ResultSnapshot | null;
 	/** Changes when attachment powers change (a text trigger). */
@@ -426,20 +428,20 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 			id: `buses-${s.layout}`,
 			// Only omit small bus dots in views without a bus measurement.
 			data:
-				s.zoomedOut && (s.colour === 'none' || s.colour === 'loading-heat')
+				s.zoomedOut && !s.busesMeasured && (s.colour === 'none' || s.colour === 'loading-heat')
 					? s.mvBuses
 					: s.allBuses,
 			getPosition: point,
 			getFillColor: (i: number) => s.busColours[i],
 			// Zoomed out, small dots keep dense chains from merging into bars.
-			getRadius: symbols ? 2.6 : 1.4,
+			getRadius: s.busesMeasured ? 4 : symbols ? 2.6 : 1.4,
 			radiusUnits: 'pixels',
 			radiusMinPixels: 1,
 			pickable: true,
 			updateTriggers: {
 				getFillColor: [s.busColours],
 				getPosition: g,
-				getRadius: !!symbols
+				getRadius: [!!symbols, !!s.busesMeasured]
 			}
 		}),
 		new ScatterplotLayer({

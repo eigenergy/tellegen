@@ -43,12 +43,15 @@ export function freeInsets(panels: {
 	top: number;
 	dockWidth: (side: 'left' | 'right') => number;
 	sheetInset: number;
+	/** What a playback dock covers at the bottom. */
+	dockInset?: number;
 }): Insets {
+	const dock = panels.dockInset ?? 0;
 	return {
 		left: panels.compact ? 28 : panels.dockWidth('left') + 44,
 		right: panels.compact ? 28 : panels.dockWidth('right') + 44,
 		top: panels.top + 64,
-		bottom: panels.compact ? panels.sheetInset + 24 : 88
+		bottom: panels.compact ? Math.max(panels.sheetInset, dock) + 24 : Math.max(88, dock + 24)
 	};
 }
 
