@@ -70,25 +70,25 @@ const abortError = () =>
 export function boundedJson(value: unknown): string {
   const text = JSON.stringify(value);
   if (new TextEncoder().encode(text).length > MAX_METADATA_BYTES)
-    throw new Error("collection metadata exceeds 1 MiB");
+    throw new Error("metadata exceeds 1 MiB");
   return text;
 }
 
-/** Names, and N+1 offsets into `bytes`. */
 export function packFiles(files: readonly CollectionFile[]): {
   names: string;
+  /** One more than there are files: where each starts, and the end. */
   offsets: Uint32Array;
   bytes: Uint8Array;
 } {
   if (files.length > MAX_COLLECTION_FILES)
-    throw new Error("the case exceeds 4096 files");
+    throw new Error("more than 4096 files");
   let total = 0;
   for (const file of files) {
     if (typeof file.path !== "string" || !(file.bytes instanceof Uint8Array))
       throw new Error("invalid collection file");
     total += file.bytes.byteLength;
     if (total > MAX_COLLECTION_BYTES)
-      throw new Error("the case files exceed 64 MiB");
+      throw new Error("files exceed 64 MiB");
   }
   const names = boundedJson(files.map((file) => file.path));
   const offsets = new Uint32Array(files.length + 1);
