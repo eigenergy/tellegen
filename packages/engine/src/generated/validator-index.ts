@@ -43,6 +43,8 @@ export const resultFamilies = {
   "mc_metadata": "mc",
   "mc_profile": "mc",
   "mc_result": "mc",
+  "mc_simulation_info": "mc",
+  "mc_simulation_progress": "mc",
   "mc_strings": "mc",
   "mc_study": "mc",
   "mc_summary": "mc",

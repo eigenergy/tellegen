@@ -153,7 +153,7 @@ pub use mc_pf::{
     McElementPort, McExcludedEquipment, McExcludedIsland, McLoadBranchState, McLoadModelAssessment,
     McLoadModelChange, McLoadModelStatus, McLoadPowerEdit, McNetworkScope, McPfDetail,
     McPfDetailQuery, McPfOptions, McPfProfile, McPfResult, McPfResultTables, McPfSession,
-    McPfSummary, McPowerExtreme, McQuantity, McSimulationChunk, McSimulationOptions,
+    McPfSummary, McPowerExtreme, McQuantity, McRecording, McSimulationChunk, McSimulationOptions,
     McSimulationSession, McSimulationStatus, McSimulationStep, McSimulationTotals,
     McSourceReaction, McStepFailure, McStepStatus, McStudySnapshot, McTerminalResult,
     McVoltageExtreme, McVoltageViolation, FIXED_CONTROLS_EXTENSION,

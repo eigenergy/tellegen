@@ -8,12 +8,12 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use powerio::{DssSimulationImportOptions, McObservationRequest, McSequentialSimulation};
+use powerio::DssSimulationImportOptions;
 use schemars::JsonSchema;
 use serde::Serialize;
 use tellegen::{
-    McComplex, McSimulationOptions, McSimulationSession, McSimulationStatus, McSimulationStep,
-    McSimulationTotals, McStepFailure, McStepStatus,
+    McComplex, McRecording, McSimulationOptions, McSimulationSession, McSimulationStatus,
+    McSimulationStep, McSimulationTotals, McStepFailure, McStepStatus,
 };
 
 const USAGE: &str = "usage: tellegen simulate-mc PATH [--csv FILE] [--voltages all|BUS[,BUS...]] \
@@ -24,8 +24,7 @@ const USAGE: &str = "usage: tellegen simulate-mc PATH [--csv FILE] [--voltages a
 struct Args {
     path: PathBuf,
     csv: Option<PathBuf>,
-    voltages: Vec<String>,
-    flows: Vec<String>,
+    record: McRecording,
     include_root: Option<PathBuf>,
     controls_off: bool,
     steps: Option<u64>,
@@ -50,8 +49,8 @@ impl Args {
             };
             match arg.as_str() {
                 "--csv" => parsed.csv = Some(value()?.into()),
-                "--voltages" => parsed.voltages.extend(list(value()?)),
-                "--flows" => parsed.flows.extend(list(value()?)),
+                "--voltages" => parsed.record.voltages.extend(list(value()?)),
+                "--flows" => parsed.record.flows.extend(list(value()?)),
                 "--include-root" => parsed.include_root = Some(value()?.into()),
                 "--controls-off" => parsed.controls_off = true,
                 "--steps" => parsed.steps = Some(count(value()?)? as u64),
@@ -67,7 +66,7 @@ impl Args {
             }
         }
         parsed.path = path.ok_or_else(|| USAGE.to_owned())?.into();
-        if parsed.csv.is_none() && !(parsed.voltages.is_empty() && parsed.flows.is_empty()) {
+        if parsed.csv.is_none() && parsed.record != McRecording::default() {
             return Err("--voltages and --flows add columns to the file --csv names".to_owned());
         }
         Ok(parsed)
@@ -131,7 +130,7 @@ pub(crate) fn command(
         .filter(|d| d.severity() == powerio::DiagnosticSeverity::Warning)
         .map(|d| format!("{}: {}", d.code(), d.message()))
         .collect();
-    let requests = requests(module.value(), &args)?;
+    let requests = args.record.requests(module.value())?;
     let options = McSimulationOptions {
         power_flow: super::mc_pf_options(super::json_overrides(args.options.as_deref())?)?,
         ..Default::default()
@@ -182,67 +181,6 @@ pub(crate) fn command(
         return Ok(ExitCode::from(130));
     }
     Ok(ExitCode::SUCCESS)
-}
-
-/// The observation requests `--voltages` and `--flows` name. OpenDSS names do
-/// not depend on case, so neither do these.
-fn requests(
-    simulation: &McSequentialSimulation,
-    args: &Args,
-) -> Result<Vec<McObservationRequest>, String> {
-    let network = simulation.network();
-    let mut requests = Vec::new();
-    if args.voltages.iter().any(|v| v.eq_ignore_ascii_case("all")) {
-        requests.push(McObservationRequest::AllTerminalVoltages);
-    } else if !args.voltages.is_empty() {
-        let mut terminals = Vec::new();
-        for name in &args.voltages {
-            let bus = network
-                .buses()
-                .iter()
-                .find(|bus| bus.id.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("the network has no bus `{name}`"))?;
-            terminals.extend(bus.terminals.iter().map(|t| (bus.id.clone(), t.clone())));
-        }
-        requests.push(McObservationRequest::TerminalVoltages { terminals });
-    }
-    for flow in &args.flows {
-        let (kind, name) = flow
-            .split_once('.')
-            .ok_or_else(|| format!("`{flow}` is not KIND.NAME, such as line.l1"))?;
-        requests.push(match kind.to_ascii_lowercase().as_str() {
-            "line" => McObservationRequest::LineFlows {
-                lines: named(kind, name, network.lines().iter().map(|l| &l.name))?,
-            },
-            "transformer" => McObservationRequest::TransformerFlows {
-                transformers: named(kind, name, network.transformers().iter().map(|t| &t.name))?,
-            },
-            "load" => McObservationRequest::LoadPowers {
-                loads: named(kind, name, network.loads().iter().map(|l| &l.name))?,
-            },
-            "source" | "vsource" => McObservationRequest::SourcePowers {
-                sources: named(kind, name, network.sources().iter().map(|s| &s.name))?,
-            },
-            _ => {
-                return Err(format!(
-                    "`{flow}`: --flows takes line, transformer, load or source"
-                ))
-            }
-        });
-    }
-    Ok(requests)
-}
-
-/// The network's spelling of `name`, as the one-item list a request takes.
-fn named<'a>(
-    kind: &str,
-    name: &str,
-    mut names: impl Iterator<Item = &'a String>,
-) -> Result<Vec<String>, String> {
-    names
-        .find(|candidate| candidate.eq_ignore_ascii_case(name))
-        .map(|found| vec![found.clone()])
-        .ok_or_else(|| format!("the network has no {kind} `{name}`"))
 }
 
 const STEP_COLUMNS: &str = "step,time_s,status,damping,iterations,min_load_voltage_pu,\

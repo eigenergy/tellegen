@@ -214,6 +214,11 @@ Rows are written as the run goes on. If a step fails, the command exits with an
 error, and an interrupt ends it with status 130. Both keep the completed rows and
 still print the report.
 
+In the browser, `createMcSimulation` in `@tellegen/engine/simulation` runs the same
+simulation in a worker, with progress and a stop. The
+[engine README](https://github.com/eigenergy/tellegen/tree/main/packages/engine#simulate-an-opendss-time-run)
+shows how.
+
 ## Energized-network scope and saved results
 
 Loading a case detects bus islands without a voltage source. **Network** and **Saved studies**

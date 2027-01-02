@@ -340,6 +340,8 @@ pub(crate) fn schema() -> Value {
         ingest_balanced_view: BalancedIngest<'a>,
         ingest_distribution: DistributionIngest,
         mc_dist_export: super::dist_export::DistExportMetadata,
+        mc_simulation_info: super::simulation::SimulationInfo,
+        mc_simulation_progress: super::simulation::SimulationProgress,
         json_drop: super::JsonDropOutput<'a>,
         parsed_geo: ParsedGeo,
         geo_report: GeoReport,

@@ -27,7 +27,7 @@ pub use input::{
     validate_mc_module, validate_mc_module_json,
 };
 pub use observation::{
-    McChannel, McPowerExtreme, McQuantity, McSimulationTotals, McVoltageExtreme,
+    McChannel, McPowerExtreme, McQuantity, McRecording, McSimulationTotals, McVoltageExtreme,
 };
 pub use simulation::{
     McSimulationChunk, McSimulationOptions, McSimulationSession, McSimulationStatus,

@@ -1,7 +1,7 @@
 //! Values recorded at each step of a simulation, and totals over its run.
 
 use num_complex::Complex64;
-use powerio::McObservationRequest;
+use powerio::{McObservationRequest, McSequentialSimulation};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -68,6 +68,87 @@ impl std::fmt::Display for McChannel {
         }
         write!(f, "]")
     }
+}
+
+/// What to record, by the names in the case. Letter case is ignored, as in
+/// OpenDSS.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct McRecording {
+    /// Buses whose terminal voltages to record. `all` takes every bus.
+    pub voltages: Vec<String>,
+    /// Equipment whose terminal currents and powers to record, as `KIND.NAME`
+    /// with the kind `line`, `transformer`, `load` or `source`.
+    pub flows: Vec<String>,
+}
+
+impl McRecording {
+    /// These names as requests for [`McSimulationSession::observe`].
+    ///
+    /// [`McSimulationSession::observe`]: super::McSimulationSession::observe
+    pub fn requests(
+        &self,
+        simulation: &McSequentialSimulation,
+    ) -> Result<Vec<McObservationRequest>, String> {
+        let network = simulation.network();
+        let mut requests = Vec::new();
+        if self.voltages.iter().any(|v| v.eq_ignore_ascii_case("all")) {
+            requests.push(McObservationRequest::AllTerminalVoltages);
+        } else if !self.voltages.is_empty() {
+            let mut terminals = Vec::new();
+            for name in &self.voltages {
+                let bus = network
+                    .buses()
+                    .iter()
+                    .find(|bus| bus.id.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| format!("the network has no bus `{name}`"))?;
+                terminals.extend(bus.terminals.iter().map(|t| (bus.id.clone(), t.clone())));
+            }
+            requests.push(McObservationRequest::TerminalVoltages { terminals });
+        }
+        for flow in &self.flows {
+            let (kind, name) = flow
+                .split_once('.')
+                .ok_or_else(|| format!("`{flow}` is not KIND.NAME, such as line.l1"))?;
+            requests.push(match kind.to_ascii_lowercase().as_str() {
+                "line" => McObservationRequest::LineFlows {
+                    lines: named(kind, name, network.lines().iter().map(|l| &l.name))?,
+                },
+                "transformer" => McObservationRequest::TransformerFlows {
+                    transformers: named(
+                        kind,
+                        name,
+                        network.transformers().iter().map(|t| &t.name),
+                    )?,
+                },
+                "load" => McObservationRequest::LoadPowers {
+                    loads: named(kind, name, network.loads().iter().map(|l| &l.name))?,
+                },
+                "source" | "vsource" => McObservationRequest::SourcePowers {
+                    sources: named(kind, name, network.sources().iter().map(|s| &s.name))?,
+                },
+                _ => {
+                    return Err(format!(
+                        "`{flow}`: flows are of a line, transformer, load or source"
+                    ))
+                }
+            });
+        }
+        Ok(requests)
+    }
+}
+
+/// The network's spelling of `name`, as the one-item list a request takes.
+fn named<'a>(
+    kind: &str,
+    name: &str,
+    mut names: impl Iterator<Item = &'a String>,
+) -> Result<Vec<String>, String> {
+    names
+        .find(|candidate| candidate.eq_ignore_ascii_case(name))
+        .map(|found| vec![found.clone()])
+        .ok_or_else(|| format!("the network has no {kind} `{name}`"))
 }
 
 /// Where a recorded phasor is read in the prepared network.

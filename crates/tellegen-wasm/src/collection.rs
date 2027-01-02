@@ -125,7 +125,7 @@ fn record<T: serde::de::DeserializeOwned>(value: impl serde::Serialize) -> Resul
 }
 
 const MAX_BYTES: usize = 64 << 20;
-const MAX_FILES: usize = 4096;
+use crate::files::MAX_FILES;
 const MAX_SELECTION_BYTES: usize = 1 << 20;
 
 fn browser_limits() -> CollectionLimits {
@@ -223,25 +223,7 @@ impl CaseCollection {
         if names_json.len() > MAX_SELECTION_BYTES || bytes.len() > MAX_BYTES {
             return Err("file collection exceeds its metadata or 64 MiB byte limit".into());
         }
-        let names: Vec<String> = serde_json::from_str(names_json).map_err(|e| e.to_string())?;
-        if names.len() > MAX_FILES
-            || offsets.len() != names.len() + 1
-            || offsets.first() != Some(&0)
-            || offsets.last().copied().map(|n| n as usize) != Some(bytes.len())
-            || offsets.windows(2).any(|w| w[0] > w[1])
-        {
-            return Err("invalid file collection offsets or entry count".into());
-        }
-        let files = names
-            .iter()
-            .zip(offsets.windows(2))
-            .map(|(name, span)| {
-                Ok((
-                    ArtifactPath::new(name).map_err(|e| e.to_string())?,
-                    Arc::from(&bytes[span[0] as usize..span[1] as usize]),
-                ))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let files = crate::files::unpack(names_json, offsets, bytes)?;
         Collection::from_files(name, files, browser_limits())
             .map(Self)
             .map_err(|e| e.to_string())

@@ -4489,6 +4489,61 @@
       ],
       "type": "string"
     },
+    "McChannel": {
+      "description": "One recorded number per step.\n\nCurrents and powers of lines, transformers and loads are positive into the\nequipment. Those of a source are positive into the network.",
+      "properties": {
+        "bus": {
+          "type": "string"
+        },
+        "element": {
+          "description": "Equipment as `kind.name`, or `None` for a voltage.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "description": "Position among the equipment's ports, set only if it has several ports\nat this terminal.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quantity": {
+          "$ref": "#/$defs/McQuantity"
+        },
+        "terminal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "quantity",
+        "element",
+        "bus",
+        "terminal",
+        "port"
+      ],
+      "type": "object"
+    },
+    "McComplex": {
+      "properties": {
+        "im": {
+          "format": "double",
+          "type": "number"
+        },
+        "re": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "re",
+        "im"
+      ],
+      "type": "object"
+    },
     "McEnergizedOutput": {
       "description": "The full portable input and its explicitly selected source-covered islands.",
       "properties": {
@@ -4584,6 +4639,237 @@
         "excluded_bus_count",
         "excluded_equipment_count",
         "excluded_load_count"
+      ],
+      "type": "object"
+    },
+    "McPowerExtreme": {
+      "description": "A source power and when it occurred.",
+      "properties": {
+        "p_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "sample_time_s": {
+          "description": "Time the step's loads were sampled, seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "step_index": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p_w",
+        "step_index",
+        "sample_time_s"
+      ],
+      "type": "object"
+    },
+    "McQuantity": {
+      "description": "What a recorded number measures. The name ends in the unit.",
+      "oneOf": [
+        {
+          "enum": [
+            "voltage_deg",
+            "current_a",
+            "current_deg",
+            "p_w",
+            "q_var"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "voltage_v",
+          "description": "Voltage magnitude to ground.",
+          "type": "string"
+        }
+      ]
+    },
+    "McSimulationStatus": {
+      "description": "Where a simulation stands.",
+      "oneOf": [
+        {
+          "const": "running",
+          "description": "Steps remain.",
+          "type": "string"
+        },
+        {
+          "const": "finished",
+          "description": "Every requested step is complete.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A step failed. The steps before it stand.",
+          "properties": {
+            "failed": {
+              "$ref": "#/$defs/McStepFailure"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "McSimulationTotals": {
+      "description": "Totals over the completed steps of a simulation.\n\nEnergies hold each step's power for the whole step, in watt-hours (`re`)\nand var-hours (`im`).",
+      "properties": {
+        "duration_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "highest_load_voltage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McVoltageExtreme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "load_energy_wh": {
+          "$ref": "#/$defs/McComplex"
+        },
+        "loss_energy_wh": {
+          "$ref": "#/$defs/McComplex",
+          "description": "Energy into lines, transformers, capacitors and shunts."
+        },
+        "lowest_load_voltage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McVoltageExtreme"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lowest and highest voltage across a load branch, per unit of the\nload's nominal voltage."
+        },
+        "outside_voltage_band_s": {
+          "description": "Time with at least one load outside `v_min_pu` to `v_max_pu`.",
+          "format": "double",
+          "type": "number"
+        },
+        "peak_source_power": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McPowerExtreme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retried_steps": {
+          "description": "Steps that converged only with lower damping.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source_energy_wh": {
+          "$ref": "#/$defs/McComplex",
+          "description": "Energy the sources delivered to the feeder, after the loss in their\nown impedance."
+        },
+        "source_impedance_loss_wh": {
+          "$ref": "#/$defs/McComplex",
+          "description": "Energy lost in the impedance of OpenDSS sources, in neither figure\nabove."
+        },
+        "steps": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "steps",
+        "duration_s",
+        "retried_steps",
+        "source_energy_wh",
+        "load_energy_wh",
+        "loss_energy_wh",
+        "source_impedance_loss_wh",
+        "peak_source_power",
+        "lowest_load_voltage",
+        "highest_load_voltage",
+        "outside_voltage_band_s"
+      ],
+      "type": "object"
+    },
+    "McStepFailure": {
+      "description": "The step that stopped a simulation.",
+      "properties": {
+        "damping": {
+          "description": "Every damping factor tried, in order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "message": {
+          "description": "Why the last attempt failed.",
+          "type": "string"
+        },
+        "sample_time_s": {
+          "description": "Time the step's loads were sampled, seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "step_index": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step_index",
+        "sample_time_s",
+        "damping",
+        "message"
+      ],
+      "type": "object"
+    },
+    "McVoltageExtreme": {
+      "description": "A load voltage and when it occurred.",
+      "properties": {
+        "branch": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bus": {
+          "type": "string"
+        },
+        "load": {
+          "type": "string"
+        },
+        "sample_time_s": {
+          "description": "Time the step's loads were sampled, seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "step_index": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "voltage_pu": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "voltage_pu",
+        "load",
+        "branch",
+        "bus",
+        "step_index",
+        "sample_time_s"
       ],
       "type": "object"
     },
@@ -6238,6 +6524,71 @@
         "steps",
         "g_mw",
         "b_mvar"
+      ],
+      "type": "object"
+    },
+    "SimulationInfo": {
+      "description": "The fixed description of a prepared simulation.",
+      "properties": {
+        "channels": {
+          "description": "What the numbers after them hold.",
+          "items": {
+            "$ref": "#/$defs/McChannel"
+          },
+          "type": "array"
+        },
+        "step_columns": {
+          "description": "What the first numbers of each row hold.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "step_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "warnings": {
+          "description": "What the import changed or left out.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "step_count",
+        "step_s",
+        "step_columns",
+        "channels",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "SimulationProgress": {
+      "description": "Where a simulation stands after a batch.",
+      "properties": {
+        "completed_steps": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/McSimulationStatus"
+        },
+        "totals": {
+          "$ref": "#/$defs/McSimulationTotals"
+        }
+      },
+      "required": [
+        "completed_steps",
+        "status",
+        "totals"
       ],
       "type": "object"
     },
@@ -8485,6 +8836,12 @@
     "mc_layout": {
       "$ref": "#/$defs/SchematicLayout"
     },
+    "mc_simulation_info": {
+      "$ref": "#/$defs/SimulationInfo"
+    },
+    "mc_simulation_progress": {
+      "$ref": "#/$defs/SimulationProgress"
+    },
     "memory_stats": {
       "$ref": "#/$defs/MemoryStats"
     },
@@ -8519,6 +8876,8 @@
     "ingest_balanced_view",
     "ingest_distribution",
     "mc_dist_export",
+    "mc_simulation_info",
+    "mc_simulation_progress",
     "json_drop",
     "parsed_geo",
     "geo_report",

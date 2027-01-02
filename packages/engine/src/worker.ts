@@ -141,6 +141,7 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       handles.studies.clear();
       handles.balancedInputs.clear();
       handles.mcPfSessions.clear();
+      handles.mcSimulations.clear();
       handles.mcInputs.clear();
       handles.distributionSessions.clear();
       handles.synthSessions.clear();

@@ -190,6 +190,40 @@ input outlives its generator. Call `free()` on each input, the power-flow
 session and the generator. The [distribution generation guide](https://eigenergy.github.io/tellegen/distribution-generation.html)
 covers the request, service assumptions, failed checks and hourly loads.
 
+## Simulate an OpenDSS time run
+
+`createMcSimulation` takes the script and the files it reads, and solves a
+daily, yearly, duty-cycle or time run with scheduled loads and controls off.
+It has its own worker, so the page and the shared engine stay free.
+
+```ts
+import { createMcSimulation } from "@tellegen/engine/simulation";
+
+// files: { path: string; bytes: Uint8Array }[]
+const simulation = await createMcSimulation(files, "feeder/Master.dss", {
+  record: { voltages: ["b12"], flows: ["line.main"] },
+});
+const end = await simulation.run({
+  onProgress: ({ completed_steps }) => {
+    bar.value = completed_steps / simulation.info.step_count;
+  },
+});
+const loss = simulation.series("loss_p_w");
+const firstVoltage = simulation.series(0); // info.channels[0]
+simulation.free();
+```
+
+- `stop()` ends the run after the current batch of about 50 ms. Call `run()`
+  again to go on.
+- Aborting the `signal` passed to `createMcSimulation` ends the worker at once,
+  also during the import. `run()` then rejects with an `AbortError`.
+- A step that does not converge does not reject: `status` is
+  `{ failed: { step_index, message, … } }`.
+
+Completed steps stay readable in every case. `series` gives one value over time
+and `channelsAt(step)` every recorded value at one step. Recorded values may take
+up to 512 MiB, so name the buses you need for a long run on a large network.
+
 ## Data Sources
 
 The package ships data from third parties:
