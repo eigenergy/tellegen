@@ -13,7 +13,8 @@ use super::{input, profile_now, validate_options, McPfOptions, McPfSession, McPf
 /// Settings of a [`McSimulationSession`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct McSimulationOptions {
     /// The power-flow options every step starts with.
     pub power_flow: McPfOptions,

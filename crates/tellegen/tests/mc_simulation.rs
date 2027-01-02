@@ -31,14 +31,14 @@ solve
 "
     )
 }
+fn options(edit: impl FnOnce(&mut McSimulationOptions)) -> McSimulationOptions {
+    let mut options = McSimulationOptions::default();
+    options.power_flow.tolerance = 1e-9;
+    edit(&mut options);
+    options
+}
 fn tight() -> McSimulationOptions {
-    McSimulationOptions {
-        power_flow: McPfOptions {
-            tolerance: 1e-9,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
+    options(|_| {})
 }
 const DAY: &str = "0.2 0.6 1.0 0.7 1.4 0.1 0.4";
 /// The middle step overloads the feeder; the steps around it are light.
@@ -123,6 +123,25 @@ fn every_step_matches_a_fresh_power_flow() {
     assert!(largest_difference(&seen[4], &seen[5]) > 1.0);
 }
 
+/// The compensation matrix comes from the first step's loads, which are zero.
+#[test]
+fn a_study_can_start_without_load() {
+    let mut run = session(&feeder(12.0, "0 0.5 1.4 0 1.0"), tight());
+    while let Some(step) = run.step().unwrap() {
+        assert_eq!(step.status, McStepStatus::Converged, "{step:?}");
+        let (instance, _) = run
+            .simulation()
+            .to_mc_ac_pf_at(step.schedule.sample_time)
+            .unwrap();
+        let fresh = McPfSession::new(instance, tight().power_flow).unwrap();
+        let difference = largest_difference(
+            &run.power_flow().terminal_voltages(),
+            &fresh.terminal_voltages(),
+        );
+        assert!(difference < 1e-7, "{difference} V");
+    }
+}
+
 #[test]
 fn a_step_that_needs_lower_damping_says_so_and_the_next_returns_to_normal() {
     let mut run = session(&feeder(OVERLOAD.0, OVERLOAD.1), tight());
@@ -170,13 +189,10 @@ fn a_step_that_needs_lower_damping_says_so_and_the_next_returns_to_normal() {
 
 #[test]
 fn a_first_step_that_does_not_converge_is_reported() {
-    let options = McSimulationOptions {
-        power_flow: McPfOptions {
-            max_iterations: 2,
-            ..tight().power_flow
-        },
-        max_retries: 1,
-    };
+    let options = options(|o| {
+        o.power_flow.max_iterations = 2;
+        o.max_retries = 1;
+    });
     let module = import(&feeder(12.0, DAY)).unwrap();
     let error = McSimulationSession::from_module(&module, options).unwrap_err();
     assert!(error.contains("step 0"), "{error}");
@@ -185,10 +201,7 @@ fn a_first_step_that_does_not_converge_is_reported() {
 
 #[test]
 fn a_failed_step_keeps_the_completed_steps_and_the_last_good_state() {
-    let options = McSimulationOptions {
-        max_retries: 0,
-        ..tight()
-    };
+    let options = options(|o| o.max_retries = 0);
     let text = feeder(OVERLOAD.0, OVERLOAD.1);
     let mut expected = session(&text, options);
     expected.run(1);
@@ -235,23 +248,8 @@ fn unsupported_inputs_and_settings_are_refused() {
 
     let module = import(&base).unwrap();
     for (options, reason) in [
-        (
-            McSimulationOptions {
-                max_retries: 11,
-                ..tight()
-            },
-            "retries",
-        ),
-        (
-            McSimulationOptions {
-                power_flow: McPfOptions {
-                    damping: 0.0,
-                    ..Default::default()
-                },
-                ..tight()
-            },
-            "invalid",
-        ),
+        (options(|o| o.max_retries = 11), "retries"),
+        (options(|o| o.power_flow.damping = 0.0), "invalid"),
     ] {
         let error = McSimulationSession::from_module(&module, options).unwrap_err();
         assert!(error.contains(reason), "{error}");
