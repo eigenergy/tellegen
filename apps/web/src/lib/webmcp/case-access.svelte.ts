@@ -22,6 +22,7 @@ const reads = new Set([
 	'inspect_case',
 	'list_cases',
 	'query_network',
+	'query_distribution_time',
 	'inspect_settings',
 	'focus_network',
 	'analyze_sensitivity',

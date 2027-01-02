@@ -310,6 +310,21 @@ export class OperationReview {
 						'Add this run to the browser history. A new run may displace an older one and cannot be undone.',
 					details: { dynamic_file: ctrl.dynamics.attachments[live.id].fileName, request: input }
 				};
+			case 'simulate_distribution_time':
+				if (
+					!(live instanceof MulticonductorCase) ||
+					!ctrl.app.preferences.experimental ||
+					!live.time.source ||
+					live.time.phase !== 'idle' ||
+					live.solving
+				)
+					return null;
+				return {
+					title: 'Run time simulation',
+					effect:
+						'Run the time study of this case. It goes on from a shortened run, and replaces a finished one. Undo cannot recover the previous results.',
+					details: { script: live.time.source.main, request: input }
+				};
 			case 'export_case':
 				return {
 					title: 'Download this case',

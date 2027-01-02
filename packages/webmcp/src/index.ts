@@ -5,6 +5,7 @@ export {
   createTellegenPlanningTools,
   createTellegenStudyTools,
   createTellegenTools,
+  DISTRIBUTION_TIME_TOOL_NAMES,
   WATER_TOOL_NAMES,
   type CreateTellegenToolsOptions,
 } from "./tools.js";
@@ -58,6 +59,9 @@ export type {
   TellegenCaseAdapter,
   TellegenFileAdapter,
   TellegenWaterAdapter,
+  TellegenDistributionTimeAdapter,
+  SimulateDistributionTimeInput,
+  QueryDistributionTimeInput,
   InspectWaterInput,
   QueryWaterInput,
   SimulateWaterInput,

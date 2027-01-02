@@ -104,6 +104,11 @@ export function connectStatus(state: {
  */
 export const CONDITIONAL_TOOLS: readonly { name: string; reason: string }[] = [
 	{ name: 'simulate_dynamics', reason: 'Dynamics is off in Settings' },
+	// One row for both time simulation tools.
+	{
+		name: 'simulate_distribution_time',
+		reason: 'Time simulation needs Experimental features in Settings'
+	},
 	// One row for the five water network tools, which come and go together.
 	{
 		name: 'inspect_water_network',

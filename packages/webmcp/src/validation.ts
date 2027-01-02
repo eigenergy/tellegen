@@ -21,6 +21,8 @@ import type {
   ResetCaseInput,
   SortDirection,
   UpdateCaseInput,
+  SimulateDistributionTimeInput,
+  QueryDistributionTimeInput,
   InspectWaterInput,
   QueryWaterInput,
   SimulateWaterInput,
@@ -1208,5 +1210,99 @@ export function validateSelectWater(input: unknown): SelectWaterInput {
     caseId: string(value.case_id, "case_id"),
     elementKind: waterKind(value.element_kind),
     elementId: string(value.element_id, "element_id"),
+  };
+}
+
+// OpenDSS time simulation
+
+const DISTRIBUTION_TIME_SORTS = ["lowest_pu", "highest_pu", "outside_s"];
+
+function limitPu(value: unknown, label: string): number {
+  const v = number(value, label);
+  if (v <= 0 || v >= 2)
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      `${label} must be per unit of the rated voltage, such as 0.95`,
+    );
+  return v;
+}
+
+export function validateSimulateDistributionTime(
+  input: unknown,
+): SimulateDistributionTimeInput {
+  const value = object(input, "input");
+  exactKeys(
+    value,
+    [
+      "case_id",
+      "expected_revision",
+      "max_steps",
+      "lower_limit_pu",
+      "upper_limit_pu",
+      "controls_off",
+    ],
+    "input",
+  );
+  const optional = <T>(key: string, read: (v: unknown, label: string) => T) =>
+    value[key] === undefined ? undefined : read(value[key], key);
+  const result = {
+    caseId: string(value.case_id, "case_id"),
+    expectedRevision: string(value.expected_revision, "expected_revision"),
+    maxSteps: optional("max_steps", (v, l) => integer(v, l, 1, 10_000_000)),
+    lowerLimitPu: optional("lower_limit_pu", limitPu),
+    upperLimitPu: optional("upper_limit_pu", limitPu),
+    controlsOff: optional("controls_off", (v, l) => boolean(v, l, false)),
+  };
+  if (
+    result.lowerLimitPu !== undefined &&
+    result.upperLimitPu !== undefined &&
+    result.lowerLimitPu >= result.upperLimitPu
+  )
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      "lower_limit_pu must be below upper_limit_pu",
+    );
+  return result;
+}
+
+export function validateQueryDistributionTime(
+  input: unknown,
+): QueryDistributionTimeInput {
+  const value = object(input, "input");
+  exactKeys(
+    value,
+    ["case_id", "expected_revision", "bus_ids", "time_s", "sort_by", "limit"],
+    "input",
+  );
+  const { bus_ids: ids, sort_by: sort, time_s: time } = value;
+  if (
+    ids !== undefined &&
+    (!Array.isArray(ids) || ids.length < 1 || ids.length > 10)
+  )
+    throw new TellegenToolError("INVALID_INPUT", "bus_ids must hold 1 to 10 strings");
+  if (
+    sort !== undefined &&
+    (typeof sort !== "string" || !DISTRIBUTION_TIME_SORTS.includes(sort))
+  )
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      `sort_by must be one of ${DISTRIBUTION_TIME_SORTS.join(", ")}`,
+    );
+  return {
+    caseId: string(value.case_id, "case_id"),
+    expectedRevision:
+      value.expected_revision === undefined
+        ? undefined
+        : string(value.expected_revision, "expected_revision"),
+    busIds: (ids as unknown[] | undefined)?.map((id, i) =>
+      string(id, `bus_ids[${i}]`),
+    ),
+    timeS:
+      time === undefined
+        ? undefined
+        : seconds(time, "time_s", 0, Number.MAX_SAFE_INTEGER),
+    sortBy: sort as QueryDistributionTimeInput["sortBy"],
+    limit:
+      value.limit === undefined ? 5 : integer(value.limit, "limit", 1, 10),
   };
 }

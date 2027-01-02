@@ -165,6 +165,10 @@ export class McTimeSimulation {
 	sameSteps(other: McTimeSimulation): boolean {
 		return this.info?.step_s === other.info?.step_s && this.times[0] === other.times[0];
 	}
+	/** The bus voltages of the completed steps. */
+	get recorded(): BusVoltages | null {
+		return this.completed ? this.voltages : null;
+	}
 	/** All phase voltages together at every step; null if one bus is recorded. */
 	feeder = $derived(this.completed && this.voltages ? this.voltages.feeder(this.completed) : null);
 	get view(): McTimeView {

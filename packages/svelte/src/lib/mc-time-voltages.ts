@@ -207,6 +207,13 @@ export class BusVoltages {
 		return out;
 	}
 
+	/** Every phase of a bus at a step, per unit; empty if it was not recorded. */
+	phasesAt(bus: string, step: number): { terminal: string; pu: number }[] {
+		const [from] = this.slots.get(bus) ?? [0];
+		const phases = this.slots.has(bus) ? this.phases.get(bus)! : [];
+		return phases.map((p, k) => ({ terminal: p.terminal, pu: this.levels[step][from + k] }));
+	}
+
 	/** Every phase voltage together, over the first `completed` steps; null if
 	 * fewer than two buses have one. */
 	feeder(completed: number): FeederBands | null {

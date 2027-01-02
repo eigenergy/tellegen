@@ -108,6 +108,11 @@ the displayed case through PowerIO to one of `files.exportFormats` and
 downloads it for the user, and `import_case`, which opens case text the way a
 dropped file opens. Both return PowerIO's findings, not the file text.
 
+Hosts that provide `adapter.distributionTime` also register
+`simulate_distribution_time` and `query_distribution_time` while its
+`available()` returns true. They run an OpenDSS time study of the displayed
+distribution case and read its bus voltages.
+
 Registration options:
 
 - `exposedTo`: origins other than the document's own that may discover and

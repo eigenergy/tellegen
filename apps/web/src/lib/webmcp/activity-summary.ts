@@ -72,7 +72,8 @@ const FAILURES: Record<string, string> = {
 	APPROVAL_REQUIRED: 'Needs approval',
 	CANCELLED: 'Cancelled',
 	TIMEOUT: 'Timed out',
-	DYNAMICS_OFF: 'Dynamics is off'
+	DYNAMICS_OFF: 'Dynamics is off',
+	TIME_SIMULATION_OFF: 'Time simulation is off'
 };
 
 /** A few words for a finished call: what it found or changed, or that it failed. */
@@ -147,6 +148,19 @@ export function activitySummary(event: Finished): string {
 		case 'apply_capacity_plan': {
 			const count = number(data.applied_count);
 			return count === null ? 'Applied' : `Applied ${format(count, 0)}`;
+		}
+		case 'simulate_distribution_time': {
+			const steps = number(data.completed_steps);
+			const total = number(data.step_count);
+			if (steps === null || total === null) return 'Done';
+			if (data.status === 'failed') return `Failed after ${plural(steps, 'step', 'steps')}`;
+			return steps < total
+				? `${format(steps, 0)} of ${format(total, 0)} steps`
+				: plural(steps, 'step', 'steps');
+		}
+		case 'query_distribution_time': {
+			const returned = number(data.returned);
+			return returned === null ? 'Done' : plural(returned, 'bus', 'buses');
 		}
 		case 'solve_multiconductor_pf':
 			return data.converged === false ? 'Did not converge' : 'Converged';

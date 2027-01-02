@@ -116,6 +116,10 @@ export const TELLEGEN_ERROR_CODES = {
     when: "Dynamic simulation is turned off in Settings.",
     next: "Ask the person to turn Dynamics on in Settings.",
   },
+  TIME_SIMULATION_OFF: {
+    when: "OpenDSS time simulation is turned off (Experimental features in Settings).",
+    next: "Ask the person to turn on Experimental features in Settings.",
+  },
   WATER_OFF: {
     when: "Water networks are turned off (Experimental features in Settings), or this build has no water engine.",
     next: "Ask the person to turn on Experimental features in Settings.",
