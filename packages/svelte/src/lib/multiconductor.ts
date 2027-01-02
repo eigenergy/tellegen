@@ -134,14 +134,28 @@ export function buildGeographicView(graph: DistGraph, layer?: string): MultiView
 	return withRoutes(viewFrom(graph, coords), layer);
 }
 
+/** PowerIO puts a bus of its own behind the impedance of an OpenDSS source. The
+ * file has no position for it, so it takes that of the bus the source feeds. */
+function sourceTerminal(
+	graph: DistGraph,
+	id: string,
+	at: (id: string) => [number, number] | undefined
+): [number, number] | undefined {
+	if (!/^_pio_vsource_.*_emf$/.test(id)) return;
+	const impedance = graph.edges.find((e) => e.from === id);
+	return impedance && at(impedance.to);
+}
+
 /** Retain native drawing positions; unpositioned buses receive a separate generated layout. */
 export function buildDiagramView(graph: DistGraph, layer?: string): MultiView {
 	const generated = layoutSynthetic(graph, { lon: 0, lat: 0 });
 	const coords = new Map<string, [number, number]>();
 	const positioned = graph.buses.filter((bus) => bus.xy?.every(Number.isFinite));
+	const at = positionIndex(new Map(positioned.map((bus) => [bus.id, bus.xy!])));
 	const offset = positioned.length ? Math.max(...positioned.map((bus) => bus.xy![0])) + 100 : 0;
 	for (const bus of graph.buses) {
-		if (bus.xy?.every(Number.isFinite)) coords.set(bus.id, bus.xy);
+		const fed = at(bus.id) ?? sourceTerminal(graph, bus.id, at);
+		if (fed) coords.set(bus.id, fed);
 		else {
 			const xy = generated.get(bus.id);
 			if (xy) coords.set(bus.id, [offset + xy[0] * 100, xy[1] * 100]);

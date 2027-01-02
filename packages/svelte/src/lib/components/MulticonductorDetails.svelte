@@ -50,7 +50,7 @@
 	// and drawing use their own equipment symbols and keys.
 	const busColors = $derived.by(() => {
 		const mc = app.activeMulti;
-		if (!mc?.view || mc.coordsKind !== 'geographic' || mc.schematic) return [];
+		if (!mc?.view || mc.coordsKind !== 'geographic' || mc.schematic || mc.time.colors) return [];
 		const shown = new Set<DistAttachmentKind>();
 		for (const b of mc.view.buses) {
 			if (b.attachmentKinds[0]) shown.add(b.attachmentKinds[0]);
@@ -174,7 +174,7 @@
 					.catch(() => {});
 			}}
 		/>
-		{#if mc.result && !mc.dispatch.active}<McModelQualification
+		{#if mc.result && !mc.dispatch.active && !mc.time.active}<McModelQualification
 				model={mc.result.load_model}
 				compact
 			/>
@@ -215,7 +215,7 @@
 			<p class="footnote">No attachments</p>
 		{/if}
 		{@const loadBranches = mc.mcLoadBranches.filter((load) => load.bus === b.id)}
-		{#if loadBranches.length > 0}
+		{#if loadBranches.length > 0 && !mc.time.active}
 			<div class="load-editor">
 				<h4>Load power</h4>
 				{#each loadBranches as load (`${load.load}:${load.branch}`)}

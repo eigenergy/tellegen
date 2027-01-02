@@ -385,10 +385,12 @@ export class Controller {
 		else if (!this.disposed) await this.collectionImport.start(read);
 	};
 	readonly collectionImport = new CollectionImport(
-		(label, result) => {
+		(label, result, source) => {
 			if (this.disposed) return;
 			if (result.kind === 'multiconductor') {
-				this.caseImports.opened(this.addMultiCase(label, result.payload, undefined, label));
+				const multi = this.addMultiCase(label, result.payload, undefined, label);
+				multi.time.source = source ?? null;
+				this.caseImports.opened(multi);
 			} else {
 				const local = this.localFromBalancedPayload(label, {
 					...result.payload,
@@ -728,6 +730,7 @@ export class Controller {
 			c.mcEditTimer = null;
 			c.mcSession?.free();
 			c.mcSession = null;
+			c.time.close();
 			releaseMcInput(c.mcInput);
 			c.mcInput = null;
 		}
@@ -3060,6 +3063,7 @@ export class Controller {
 		if (c.mcEditTimer !== null) clearTimeout(c.mcEditTimer);
 		c.mcSession?.free();
 		c.mcSession = null;
+		c.time.close();
 		releaseMcInput(c.mcInput);
 		c.mcInput = null;
 		if (this.app.activeMultiId === c.id) {

@@ -181,6 +181,69 @@ iteration limit. Such a step has the status `ConvergedWithLowerDamping`, and the
 next step starts with the original settings. If every attempt fails, the run
 stops and keeps the completed steps and the last converged voltages.
 
+## Simulate an OpenDSS time run in the app
+
+This is experimental. Open the folder of an OpenDSS time study, with its main
+script, profiles and other files together, or a ZIP of it. Choose the main
+script. A script that sets a daily, yearly, duty-cycle or time mode opens
+without a power flow, because its profiles set the loads.
+
+1. In **Settings**, enable **Experimental features**.
+2. In the **Network** panel, set **Calculation** to **Time simulation**. The
+   panel shows the number and length of the steps, and what the import changed.
+   If the script cannot run, it shows the reason.
+3. Select **Run simulation**. Results appear as they are solved. **Stop** keeps
+   the solved steps, and **Continue** goes on from there. To try the start of a
+   long study first, enter a number under **Steps to run**.
+
+The playback bar plays the run or moves to any step. With the slider in focus,
+the arrow keys move one step, Page Up and Page Down a tenth of the run, and Home
+and End to either end. Space plays and pauses.
+
+Each bus is coloured by the phase furthest from its rated voltage. The scale is
+the same for the whole run, and it is not a limit. The rated voltage comes from
+the transformer windings and sources. A network without one stays grey. Select
+a bus to see its phase voltages over time. **Go to lowest** and **Go to
+highest** show the load voltage extremes, where and when they occur.
+
+While no bus is selected, the chart shows all buses together: the range from the
+lowest to the highest phase voltage at each step, a darker band for the middle
+90%, and the median. The same range stays behind the lines of a selected bus.
+
+**Bus colours** switches the map and diagrams from the shown time to the whole
+run: the lowest or the highest voltage of each bus, or its time outside limits.
+A script rarely states voltage limits, so enter them under **Voltage limits**,
+per unit of the rated voltage. Either one can stay empty. The results then show
+how long any bus was outside them, and which bus was outside for longest. **Next
+outside limits** moves to the next time voltages leave the limits. A step counts
+in full if any phase of a bus is outside. Changing limits does not need a new run.
+
+Set **Chart** to **Duration curve** to sort the voltages of the run from high to
+low. A point shows the share of the run with at least that voltage, so where a
+curve crosses a limit tells how much of the run is beyond it.
+
+**Compare with** sets the run against another one or against one of its own times:
+
+- To compare two runs, open the other script as its own case and run it too, for
+  example a copy of the folder without solar. Both need the same time steps. The
+  panel lists the results of both side by side, and dashed lines show the other
+  run in the chart. Buses are matched by name.
+- To compare two times, go to the first one and choose **The shown time**. Then
+  move to any other time.
+
+**Bus colours** then shows the change at the shown time, per unit of the rated
+voltage, and a link goes to the largest change of the run.
+
+**Export CSV** saves the completed steps with the columns and number format of the
+[command line](#simulate-an-opendss-time-run-from-the-command-line), including
+the recorded voltages. The two can differ in the last digits.
+
+A simulation reads the original files. It does not include load edits made in
+the app, and it is not saved in a Study. Recording every bus of a large network
+for a year can exceed the memory limit. In that case select a bus and record
+only that one. A run keeps its bus until it finishes; the next run records the
+bus selected then.
+
 ## Simulate an OpenDSS time run from the command line
 
 ```sh

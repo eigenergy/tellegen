@@ -7,12 +7,15 @@
 		color: string;
 		width?: number;
 		alpha?: number;
+		dashed?: boolean;
 	}
 	export interface TraceBand {
 		lo: ArrayLike<number>;
 		hi: ArrayLike<number>;
 		color: string;
 		label: string;
+		/** 0.18 unless set. */
+		alpha?: number;
 	}
 </script>
 
@@ -27,6 +30,7 @@
 		band = null,
 		refLines = [],
 		unit,
+		timeUnit = 's',
 		xRange,
 		playhead,
 		highlight = null,
@@ -39,11 +43,16 @@
 	}: {
 		time: Float64Array;
 		series: TraceSeries[];
-		band?: TraceBand | null;
-		refLines?: { value: number; label: string }[];
+		/** One shaded range, or several drawn in order. */
+		band?: TraceBand | TraceBand[] | null;
+		/** Dashed levels, in the caution colour unless set. */
+		refLines?: { value: number; label: string; color?: string; labelColor?: string }[];
 		unit: string;
+		/** The unit `time` is in, for the labels. */
+		timeUnit?: string;
 		xRange: [number, number];
-		playhead: number;
+		/** The shown time; null hides it. */
+		playhead: number | null;
 		highlight?: string | null;
 		ariaLabel: string;
 		height?: number;
@@ -67,6 +76,8 @@
 	const plotW = $derived(Math.max(10, width - PAD_L - PAD_R));
 	const plotH = $derived(Math.max(10, height - PAD_T - PAD_B));
 
+	const bands = $derived(band ? [band].flat() : []);
+
 	// The y range over what is visible.
 	const yRange = $derived.by((): [number, number] => {
 		const [x0, x1] = xRange;
@@ -82,9 +93,9 @@
 			}
 		};
 		for (const s of series) scan(s.data);
-		if (band) {
-			scan(band.lo);
-			scan(band.hi);
+		for (const b of bands) {
+			scan(b.lo);
+			scan(b.hi);
 		}
 		for (const r of refLines) {
 			if (r.value >= lo - 0.2 * (hi - lo) && r.value <= hi + 0.2 * (hi - lo)) {
@@ -136,7 +147,7 @@
 		}
 		for (const r of refLines) {
 			g.setLineDash([4, 3]);
-			g.strokeStyle = cssColor('--caution');
+			g.strokeStyle = cssColor(r.color ?? '--caution');
 			const y = Math.round(yOf(r.value)) + 0.5;
 			g.beginPath();
 			g.moveTo(PAD_L, y);
@@ -144,16 +155,16 @@
 			g.stroke();
 			g.setLineDash([]);
 		}
-		if (band) {
-			const idx = m4(time, band.lo, plotW, xRange[0], xRange[1]);
-			const idxHi = m4(time, band.hi, plotW, xRange[0], xRange[1]);
-			g.fillStyle = cssColor(band.color);
-			g.globalAlpha = 0.18;
+		for (const b of bands) {
+			const idx = m4(time, b.lo, plotW, xRange[0], xRange[1]);
+			const idxHi = m4(time, b.hi, plotW, xRange[0], xRange[1]);
+			g.fillStyle = cssColor(b.color);
+			g.globalAlpha = b.alpha ?? 0.18;
 			g.beginPath();
 			idxHi.forEach((i, k) =>
-				k ? g.lineTo(xOf(time[i]), yOf(band.hi[i])) : g.moveTo(xOf(time[i]), yOf(band.hi[i]))
+				k ? g.lineTo(xOf(time[i]), yOf(b.hi[i])) : g.moveTo(xOf(time[i]), yOf(b.hi[i]))
 			);
-			for (let k = idx.length - 1; k >= 0; k--) g.lineTo(xOf(time[idx[k]]), yOf(band.lo[idx[k]]));
+			for (let k = idx.length - 1; k >= 0; k--) g.lineTo(xOf(time[idx[k]]), yOf(b.lo[idx[k]]));
 			g.closePath();
 			g.fill();
 			g.globalAlpha = 1;
@@ -170,6 +181,7 @@
 			g.globalAlpha = dim ? Math.min(0.25, s.alpha ?? 1) : (s.alpha ?? 1);
 			g.lineWidth = s.key === highlight ? (s.width ?? 1.5) + 1.5 : (s.width ?? 1.5);
 			g.lineJoin = 'round';
+			g.setLineDash(s.dashed ? [5, 4] : []);
 			g.beginPath();
 			let pen = false;
 			for (const i of idx) {
@@ -185,6 +197,7 @@
 			}
 			g.stroke();
 		}
+		g.setLineDash([]);
 		g.globalAlpha = 1;
 		g.restore();
 	});
@@ -227,7 +240,9 @@
 		return { x: e.clientX - r.left, y: e.clientY - r.top };
 	};
 
-	const playheadX = $derived(xOf(Math.min(Math.max(playhead, xRange[0]), xRange[1])));
+	const playheadX = $derived(
+		playhead === null ? null : xOf(Math.min(Math.max(playhead, xRange[0]), xRange[1]))
+	);
 	const cursorT = $derived(hoverX === null ? null : tOf(hoverX));
 	const step = $derived(time.length > 1 ? time[1] - time[0] : 0.01);
 </script>
@@ -245,7 +260,9 @@
 		style:width="{width}px"
 		style:height="{height}px"
 		tabindex="0"
-		aria-label="{ariaLabel}. Left and right arrows move the time; Enter pins the nearest series."
+		aria-label={playhead === null
+			? ariaLabel
+			: `${ariaLabel}. Left and right arrows move the time${onpick ? '; Enter pins the nearest series' : ''}.`}
 		onpointermove={(e) => {
 			const p = local(e);
 			hoverX = p.x >= PAD_L && p.x <= PAD_L + plotW ? p.x : null;
@@ -271,13 +288,14 @@
 				return;
 			}
 			const key = nearest(p.x, p.y);
-			if (key) onpick?.(key);
+			if (key && onpick) onpick(key);
 			else onseek?.(tOf(p.x));
 		}}
 		onkeydown={(e) => {
+			if (playhead === null) return;
 			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 				e.preventDefault();
-				const d = (e.shiftKey ? 0.1 : step) * (e.key === 'ArrowLeft' ? -1 : 1);
+				const d = (e.shiftKey ? Math.max(0.1, step) : step) * (e.key === 'ArrowLeft' ? -1 : 1);
 				onseek?.(playhead + d);
 			} else if (e.key === 'Enter') {
 				const { i } = sampleAt(time, playhead);
@@ -297,29 +315,37 @@
 	></canvas>
 	<div class="axes" aria-hidden="true">
 		{#each yTicks as v (v)}
-			<span class="ytick" style:top="{yOf(v) - 7}px" style:width="{PAD_L - 4}px"
-				>{fmt(v, yTicks[1] - yTicks[0])}</span
-			>
+			<span class="ytick" style:top="{yOf(v) - 7}px" style:width="{PAD_L - 4}px">
+				{fmt(v, yTicks[1] - yTicks[0])}
+			</span>
 		{/each}
 		{#each xTicks as v (v)}
-			<span class="xtick" style:left="{xOf(v)}px" style:top="{PAD_T + plotH + 2}px"
-				>{fmt(v, xTicks[1] - xTicks[0])} s</span
-			>
+			<span class="xtick" style:left="{xOf(v)}px" style:top="{PAD_T + plotH + 2}px">
+				{fmt(v, xTicks[1] - xTicks[0])}
+				{timeUnit}
+			</span>
 		{/each}
 		<span class="unit">{unit}</span>
-		{#each refLines as r (r.label)}
+		{#each refLines as r, i (i)}
 			{#if r.value >= yRange[0] && r.value <= yRange[1]}
-				<span class="ref" style:top="{yOf(r.value) - 12}px" style:right="{PAD_R + 2}px"
-					>{r.label}</span
+				<span
+					class="ref"
+					style:top="{yOf(r.value) - 12}px"
+					style:right="{PAD_R + 2}px"
+					style:color={r.labelColor && `var(${r.labelColor})`}
 				>
+					{r.label}
+				</span>
 			{/if}
 		{/each}
-		<div
-			class="playhead"
-			style:transform="translateX({playheadX}px)"
-			style:top="{PAD_T}px"
-			style:height="{plotH}px"
-		></div>
+		{#if playheadX !== null}
+			<div
+				class="playhead"
+				style:transform="translateX({playheadX}px)"
+				style:top="{PAD_T}px"
+				style:height="{plotH}px"
+			></div>
+		{/if}
 		{#if hoverX !== null && cursorT !== null}
 			<div
 				class="cross"
@@ -327,9 +353,10 @@
 				style:top="{PAD_T}px"
 				style:height="{plotH}px"
 			></div>
-			<span class="tcur" style:left="{hoverX + 4}px" style:top="{PAD_T}px"
-				>{cursorT.toFixed(3)} s</span
-			>
+			<span class="tcur" style:left="{hoverX + 4}px" style:top="{PAD_T}px">
+				{cursorT.toFixed(timeUnit === 's' ? 3 : 2)}
+				{timeUnit}
+			</span>
 		{/if}
 		{#if drag}
 			<div

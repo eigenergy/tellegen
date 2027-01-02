@@ -4,6 +4,7 @@
 	 * ticks on the track. */
 	import { getAppState, getController } from '../context.svelte.js';
 	import { durationLabel, elapsedLabel, waterStepAt } from '../water.svelte.js';
+	import TimelineDock from './TimelineDock.svelte';
 
 	let {
 		dockHeight = $bindable(0),
@@ -29,10 +30,15 @@
 	const marks = $derived(
 		(run?.events ?? []).map((e) =>
 			'Control' in e
-				? { key: e, t: e.Control.time, kind: 'control', label: `Control on ${e.Control.link}` }
+				? {
+						key: e,
+						at: percent(e.Control.time),
+						kind: 'control',
+						label: `Control on ${e.Control.link}`
+					}
 				: {
 						key: e,
-						t: e.TankLimit.time,
+						at: percent(e.TankLimit.time),
 						kind: 'tank',
 						label: `Tank ${e.TankLimit.tank} ${e.TankLimit.full ? 'full' : 'empty'}`
 					}
@@ -42,6 +48,12 @@
 	/** Use a slower time scale for short runs so playback spans multiple frames. */
 	const SPEEDS = [1, 3, 6, 12, 24] as const;
 	const unit = $derived(duration < 600 ? 1 : duration < 3600 ? 60 : 3600);
+	const speeds = $derived(
+		SPEEDS.map((value) => ({
+			value,
+			label: `${value}${unit === 1 ? '×' : unit === 60 ? ' min/s' : ' h/s'}`
+		}))
+	);
 	let speed = $state<number>(6);
 	let playing = $state(false);
 	let frame = 0;
@@ -133,239 +145,50 @@
 </script>
 
 {#if c && run}
-	<section
-		class={['timeline', { compact: app.compactLayout, flush }]}
-		aria-label={run.kind === 'schedule' ? 'Pump schedule' : 'Water simulation'}
+	<TimelineDock
+		id="water"
+		label={run.kind === 'schedule' ? 'Pump schedule' : 'Water simulation'}
 		data-water-timeline
-		data-testid="water-timeline"
-		bind:offsetHeight={dockHeight}
+		bind:dockHeight
+		{flush}
+		compactLayout="stacked"
+		{playing}
+		ontoggle={() => (playing ? pause() : play())}
+		{speed}
+		{speeds}
+		onspeed={(value) => (speed = value)}
+		max={duration}
+		step={1}
+		value={step?.time ?? 0}
+		{valueText}
+		disabled={steps.length < 2}
+		reached={progress}
+		{marks}
+		endLabel={durationLabel(duration)}
+		onscrubkey={onkey}
+		onscrub={(t) => {
+			pause();
+			const index = waterStepAt(steps, t);
+			ctrl.water.seek(c, index);
+			return steps[index]!.time;
+		}}
+		onstop={run.status === 'running' ? () => ctrl.water.stop(c) : undefined}
 	>
-		<div class="controls">
-			<button
-				class="play"
-				aria-label={playing ? 'Pause' : 'Play'}
-				disabled={steps.length < 2}
-				onclick={() => (playing ? pause() : play())}
-			>
-				{playing ? '❚❚' : '▶'}
-			</button>
-			<label class="speed">
-				<span class="sr-only">Playback speed</span>
-				<select bind:value={speed}>
-					{#each SPEEDS as s (s)}
-						<option value={s}>{s}{unit === 1 ? '×' : unit === 60 ? ' min/s' : ' h/s'}</option>
-					{/each}
-				</select>
-			</label>
-			<output class="time" data-testid="water-time">
-				<span>{step ? elapsedLabel(step.time) : '–'}</span><span class="dim">
-					{#if run.status === 'running' && run.kind === 'schedule'}Optimising{run.detail
-							? `: ${run.detail}`
-							: ''}{:else if run.status === 'running'}Simulating {progress > 0 && progress < 1
-							? '<1'
-							: Math.floor(progress)}%{run.detail
-							? `: ${run.detail}`
-							: ''}{:else if run.status === 'stopped'}Stopped{steps.length
-							? ` at ${elapsedLabel(reached)}`
-							: ''}{:else if run.status === 'failed'}Failed{:else}{run.kind === 'schedule'
-							? 'Schedule period'
-							: 'Instant'}
-						{c.stepIndex + 1} of {steps.length}{/if}
-				</span>
-			</output>
-			<div class="track">
-				<div class="scrub">
-					<!-- The simulated part of the track while a run goes on. -->
-					<div class="reached" style:width="{progress}%" aria-hidden="true"></div>
-					<input
-						type="range"
-						min="0"
-						max={duration}
-						step="1"
-						value={step?.time ?? 0}
-						disabled={steps.length < 2}
-						aria-label="Simulation time"
-						aria-valuetext={valueText}
-						data-testid="water-scrubber"
-						onkeydown={onkey}
-						oninput={(e) => {
-							pause();
-							const input = e.currentTarget;
-							const index = waterStepAt(steps, input.valueAsNumber);
-							// Even when the step is unchanged, snap the native thumb back.
-							input.valueAsNumber = steps[index]!.time;
-							ctrl.water.seek(c, index);
-						}}
-					/>
-					<div class="marks" aria-hidden="true">
-						{#each marks as m (m.key)}
-							<span class={['mark', m.kind]} style:left="{percent(m.t)}%" title={m.label}></span>
-						{/each}
-					</div>
-				</div>
-				<span class="end">{durationLabel(duration)}</span>
-			</div>
-			{#if run.status === 'running'}
-				<button class="toggle" onclick={() => ctrl.water.stop(c)} data-testid="water-stop">
-					Stop
-				</button>
-			{/if}
-		</div>
-	</section>
+		{#snippet readout()}
+			<span>{step ? elapsedLabel(step.time) : '–'}</span><span class="dim">
+				{#if run.status === 'running' && run.kind === 'schedule'}Optimising{run.detail
+						? `: ${run.detail}`
+						: ''}{:else if run.status === 'running'}Simulating {progress > 0 && progress < 1
+						? '<1'
+						: Math.floor(progress)}%{run.detail
+						? `: ${run.detail}`
+						: ''}{:else if run.status === 'stopped'}Stopped{steps.length
+						? ` at ${elapsedLabel(reached)}`
+						: ''}{:else if run.status === 'failed'}Failed{:else}{run.kind === 'schedule'
+						? 'Schedule period'
+						: 'Instant'}
+					{c.stepIndex + 1} of {steps.length}{/if}
+			</span>
+		{/snippet}
+	</TimelineDock>
 {/if}
-
-<style>
-	.timeline {
-		position: fixed;
-		left: var(--tellegen-dock-left, 20px);
-		right: var(--tellegen-dock-right, 20px);
-		bottom: 12px;
-		z-index: var(--z-dock);
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 6px;
-		padding: 8px 12px 10px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-sm);
-		background: var(--panel);
-		backdrop-filter: blur(6px);
-		box-shadow: var(--elev-1, 0 4px 24px rgb(0 0 0 / 0.12));
-		color: var(--ink);
-		font-size: var(--fs-label);
-	}
-	.timeline.compact {
-		left: 8px;
-		right: 8px;
-		bottom: 8px;
-		padding: 4px 8px;
-	}
-	.timeline.compact.flush {
-		left: 0;
-		right: 0;
-		bottom: 0;
-		border-width: 1px 0 0;
-		border-radius: 0;
-		box-shadow: none;
-		backdrop-filter: none;
-	}
-	.controls,
-	.track {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	.track {
-		flex: 1;
-		min-width: 0;
-	}
-	.compact .controls {
-		display: grid;
-		grid-template-columns: auto auto minmax(0, 1fr) auto;
-		gap: 6px;
-	}
-	.compact .track {
-		grid-row: 2;
-		grid-column: 1 / -1;
-	}
-	.play {
-		width: 34px;
-		height: 30px;
-		border: 1px solid var(--accent-fill);
-		border-radius: var(--radius-sm);
-		background: var(--accent-fill);
-		color: var(--on-accent);
-		cursor: pointer;
-		font-size: 12px;
-	}
-	.play:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-	select {
-		padding: 2px 4px;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-control);
-		background: var(--raised);
-		color: var(--ink);
-		font: inherit;
-	}
-	.time {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		flex: none;
-		width: 26ch;
-		font-family: var(--font-sans);
-		font-variant-numeric: tabular-nums;
-		line-height: 1.2;
-		white-space: nowrap;
-	}
-	.compact .time {
-		width: auto;
-	}
-	.dim {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		color: var(--text-tertiary);
-		font-size: var(--fs-label);
-	}
-	.scrub {
-		position: relative;
-		flex: 1;
-		min-width: 0;
-	}
-	.scrub input {
-		position: relative;
-		display: block;
-		margin: 0;
-		width: 100%;
-		height: 28px;
-		accent-color: var(--accent-fill);
-	}
-	.reached {
-		position: absolute;
-		left: 7px;
-		top: 50%;
-		max-width: calc(100% - 14px);
-		height: 4px;
-		transform: translateY(-50%);
-		border-radius: 2px;
-		background: color-mix(in srgb, var(--accent-fill) 25%, transparent);
-		pointer-events: none;
-	}
-	.marks {
-		position: absolute;
-		inset: -4px 7px auto 7px;
-		height: 10px;
-		pointer-events: none;
-	}
-	/* A control action is an ink tick; a tank at a limit a teal one. */
-	.mark {
-		position: absolute;
-		width: 2px;
-		height: 10px;
-		transform: translateX(-50%);
-		background: var(--ink);
-	}
-	.mark.tank {
-		background: rgb(30 150 150);
-	}
-	.end {
-		color: var(--text-tertiary);
-		font-family: var(--font-sans);
-	}
-	.toggle {
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: var(--raised);
-		color: var(--ink);
-		font: inherit;
-		cursor: pointer;
-	}
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-	}
-</style>

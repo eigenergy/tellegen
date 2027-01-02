@@ -65,7 +65,9 @@ default. Load-service diagnosis requires the default solver controls.
 
 The Rust resolver owns calculation defaults and validation. Generated TypeScript descriptors expose labels, units, types, defaults and constraints. The running engine's catalog reports its build capabilities. Unknown or unsupported settings and invalid combinations are rejected before selected state changes. A partial nested option object is replaced as a unit and its omitted fields receive that option's typed defaults.
 
-Enable **Experimental features** to use [dynamic simulation](dynamics.md)
+Enable **Experimental features** to use
+[OpenDSS time simulation](multiconductor-pf.md#simulate-an-opendss-time-run-in-the-app),
+[dynamic simulation](dynamics.md)
 and, when the host supplies a solver, [water networks](water-networks.md).
 This preference starts off. Turning it off hides open water cases.
 

@@ -294,11 +294,16 @@ impl CaseCollection {
                 }
             }
         }
-        let result = self
-            .0
-            .parse(&selection, &ParseOptions::default())
-            .map_err(|e| e.to_string())?;
-        let mut module = result.module;
+        let (mut module, dependencies, incomplete) =
+            match self.0.parse(&selection, &ParseOptions::default()) {
+                Ok(result) => (result.module, result.dependencies, result.incomplete),
+                Err(error) if selection.format.as_deref() == Some("dss") => {
+                    let source = self.0.source(&selection).map_err(|e| e.to_string())?;
+                    let module = dist::time_study(source, &error.to_string())?;
+                    (module, Vec::new(), false)
+                }
+                Err(error) => return Err(error.to_string()),
+            };
         // Origin is metadata, never an electrical property or a claim that IR
         // embeds the original source container.
         let origin =
@@ -370,14 +375,14 @@ impl CaseCollection {
             Kind::Balanced => Imported::Balanced {
                 payload,
                 origin,
-                dependencies: result.dependencies,
-                incomplete: result.incomplete,
+                dependencies,
+                incomplete,
             },
             Kind::Multiconductor => Imported::Multiconductor {
                 payload,
                 origin,
-                dependencies: result.dependencies,
-                incomplete: result.incomplete,
+                dependencies,
+                incomplete,
             },
         };
         serde_json::to_value(output).map_err(|e| e.to_string())
@@ -415,6 +420,30 @@ mod tests {
             ("missing.dss", "New Circuit.broken basekv=12.47\nRedirect absent.inc\n"),
             ("comparison.m", "mpc.version = '2';\nmpc.baseMVA = 100;\nmpc.bus = [1 3 0 0 0 0 1 1 0 110 1 1.1 0.9];\nmpc.gen = [1 0 0 100 -100 1 100 1 100 0];\nmpc.branch = [];\n"),
         ].into_iter().map(|(name, text)| (ArtifactPath::new(name).unwrap(), Arc::from(text.as_bytes()))), CollectionLimits::default()).unwrap())
+    }
+
+    #[test]
+    fn a_time_study_opens_without_a_power_flow() {
+        let day = "New Circuit.day basekv=12.47 bus1=source\nRedirect shape.dss\nNew Line.l bus1=source bus2=load phases=3 r1=0.1 x1=0.2 r0=0.3 x0=0.4 length=1\nNew Load.d bus1=load phases=3 conn=wye kv=12.47 kw=30 kvar=6 daily=day\nSet controlmode=off\nSet mode=daily stepsize=1h number=2\nSolve\n";
+        let open = |shape: &str| {
+            let files = [("day.dss", day), ("shape.dss", shape)];
+            let files = files
+                .map(|(name, text)| (ArtifactPath::new(name).unwrap(), Arc::from(text.as_bytes())));
+            CaseCollection(
+                Collection::from_files("day", files, CollectionLimits::default()).unwrap(),
+            )
+            .ingest_value(r#"{"primary":"day.dss","format":"dss"}"#)
+        };
+        let opened = open("New LoadShape.day npts=2 interval=1 mult=(0.5 1)\n").unwrap();
+        assert_eq!(opened["kind"], "multiconductor");
+        assert_eq!(opened["payload"]["n_load"], 1);
+        assert_eq!(opened["payload"]["load_kw"], 30.0);
+        assert_eq!(opened["payload"]["mc_pf_supported"], false);
+        let reason = opened["payload"]["mc_pf_reason"].as_str().unwrap();
+        assert!(reason.contains("time study"), "{reason}");
+
+        let error = open("! no shape\n").unwrap_err();
+        assert!(error.contains("missing LoadShape `day`"), "{error}");
     }
 
     fn cgmes_tree(files: Vec<(&str, String)>) -> CaseCollection {

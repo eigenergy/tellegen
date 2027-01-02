@@ -63,6 +63,12 @@ export const INFEASIBLE_DISPATCH = 'Infeasible';
 /** A number to six significant figures, without trailing zeros. */
 export const sixFigures = (n: number) => Number(n.toPrecision(6)).toString();
 
+/** Watts or watt-hours, in the thousands that read well. */
+export const kiloUnits = (value: number, unit: 'W' | 'Wh') =>
+	Math.abs(value) >= 1e6
+		? `${(value / 1e6).toPrecision(4)} M${unit}`
+		: `${(value / 1e3).toPrecision(4)} k${unit}`;
+
 /** Hand a file to the viewer. Nothing leaves the machine: a save is a local
  * Blob download. */
 export function download(blob: Blob, filename: string) {

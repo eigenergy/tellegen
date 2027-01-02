@@ -680,7 +680,9 @@ export class CaseImportActions {
 		try {
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			const payload = await ingestDistCaseBytes(bytes, format, { retain: true });
-			this.openDistribution(file.name, payload, guard);
+			const multi = this.openDistribution(file.name, payload, guard);
+			if (format === 'dss')
+				multi.time.source = { main: file.name, files: () => [{ path: file.name, bytes }] };
 			this.host.app.error = null;
 			return true;
 		} catch (e) {

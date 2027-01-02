@@ -364,6 +364,15 @@ export const sensGradient = cssGradient(SENS_STOPS);
 export const sensNeutral: RGBA = SENS_STOPS[2];
 export const busNeutral: RGBA = [172, 179, 188, 200];
 
+const OUTSIDE_STOPS: RGBA[] = [
+	[232, 190, 110, 240],
+	[203, 110, 30, 245],
+	[150, 20, 30, 250]
+];
+/** How long a bus is outside its limits, against the longest of all. */
+export const outsideColor = (t: number): RGBA => (t > 0 ? ramp(OUTSIDE_STOPS, t) : busNeutral);
+export const outsideGradient = cssGradient(OUTSIDE_STOPS);
+
 /** Overlay colours that depend on the basemap's lightness: bus outlines,
  * hover highlights, the selected outline, the "not yet solved" grey, and
  * the `.pwd` substation marker. The selection blue is the same in both. */

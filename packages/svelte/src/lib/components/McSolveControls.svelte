@@ -6,6 +6,7 @@
 	import { MC_PF_UNAVAILABLE, MC_PF_UNAVAILABLE_TITLE } from '../multiconductor.js';
 
 	import McOpfControls from './McOpfControls.svelte';
+	import McTimeControls from './McTimeControls.svelte';
 	import type { DistributionCalculation } from '../controller/mc-opf.svelte.js';
 
 	const onAction = getActionHandler();
@@ -35,7 +36,14 @@
 	const app = getAppState();
 	const ctrl = getController();
 	const log = app.log;
-	function choose(value: DistributionCalculation) {
+	const dispatchOffered = $derived(app.preferences.experimental && ctrl.acOpfConfigured);
+	const timeOffered = $derived(app.preferences.experimental && !!mc.time.source);
+	function choose(value: DistributionCalculation | 'mc_time') {
+		if (value === 'mc_time') {
+			void mc.time.choose(() => app.preferences.experimental);
+			return;
+		}
+		mc.time.leave();
 		const url = ctrl.acOpfWasmUrl;
 		if (!url) return;
 		const owner = mc;
@@ -49,21 +57,26 @@
 </script>
 
 <div class="mc-solve">
-	{#if app.preferences.experimental && ctrl.acOpfConfigured}
+	{#if dispatchOffered || timeOffered}
 		<label class="calculation">
 			Calculation
 			<select
-				value={mc.dispatch.calculation}
+				value={mc.time.active ? 'mc_time' : mc.dispatch.calculation}
 				disabled={busy || mc.solving}
-				onchange={(e) => choose(e.currentTarget.value as DistributionCalculation)}
+				onchange={(e) => choose(e.currentTarget.value as DistributionCalculation | 'mc_time')}
 			>
 				<option value="mc_ac_pf">Distribution AC power flow</option>
-				<option value="mc_linear_opf">Linear OPF (experimental)</option>
-				<option value="mc_ac_opf">Nonlinear AC OPF (experimental)</option>
+				{#if dispatchOffered}
+					<option value="mc_linear_opf">Linear OPF (experimental)</option>
+					<option value="mc_ac_opf">Nonlinear AC OPF (experimental)</option>
+				{/if}
+				{#if timeOffered}<option value="mc_time">Time simulation (experimental)</option>{/if}
 			</select>
 		</label>
 	{/if}
-	{#if mc.dispatch.active}
+	{#if mc.time.active}
+		<McTimeControls {mc} {busy} {onsettings} />
+	{:else if mc.dispatch.active}
 		<McOpfControls {mc} {busy} {onsettings} {onresults} />
 	{:else}
 		{#if !mc.mcPfSupported && mc.mcPfReason}<p class="note">{mc.mcPfReason}</p>{/if}

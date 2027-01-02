@@ -234,6 +234,12 @@ export class DistributionOpf {
 		}
 	}
 
+	/** Go back to the power flow. */
+	leave() {
+		this.stop();
+		this.chosen = 'mc_ac_pf';
+	}
+
 	async choose(calculation: DistributionCalculation, host: Host) {
 		if (this.owner.solving) return;
 		this.host = host;
