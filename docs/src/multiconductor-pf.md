@@ -163,13 +163,56 @@ while let Some(step) = run.step()? {
 network is factored once, and each step starts from the voltages of the step
 before it. Each step reports its time, iterations, damping and summary. Terminal
 voltages, currents and the full result are those of the last completed step.
-The requested observations in the simulation are not evaluated.
+
+`totals()` holds the energy from the sources, into the loads and lost in the
+network, the peak source power, the lowest and highest load voltages with their
+load and time, and the time with a load outside the voltage band. Each step's
+power counts for the whole step.
+
+To record more, call `observe` with PowerIO `McObservationRequest`s before the
+first step. Each step then carries one number per entry of `channels()`. The
+simulation's own requests are not used unless you pass them: an OpenDSS import
+asks for every terminal voltage.
 
 A step that does not converge is tried again from the last completed step, up
 to three times by default. Each retry halves the damping and doubles the
 iteration limit. Such a step has the status `ConvergedWithLowerDamping`, and the
 next step starts with the original settings. If every attempt fails, the run
 stops and keeps the completed steps and the last converged voltages.
+
+## Simulate an OpenDSS time run from the command line
+
+```sh
+tellegen simulate-mc feeder/Master.dss --csv steps.csv \
+  --voltages b12,b40 --flows line.main,load.house7
+```
+
+The command prints a JSON report with the status, the totals above and the
+import's warnings. `tellegen describe` has its schema, `mc_simulation_report`.
+
+| Option | Effect |
+|---|---|
+| `--csv FILE` | Write one row per step: time, convergence, load voltage range, source, load and loss power. |
+| `--voltages all` or `BUS,...` | Add the voltage to ground at each terminal. |
+| `--flows KIND.NAME,...` | Add current and power at each terminal of a `line`, `transformer`, `load` or `source`. |
+| `--include-root DIR` | Let the case read files under `DIR`, such as shared profiles beside its own folder. |
+| `--controls-off` | Run a case whose script leaves controls on, without them. |
+| `--steps N` | Stop after the first `N` steps. |
+| `--options JSON` | Power-flow options, as for `solve-mc`. |
+| `--max-include-bytes N`, `--max-properties N` | Read a larger case. |
+
+Columns name their unit and place: `voltage_v[b12.1]`, `current_a[line.main:b12.1]`,
+`p_w[load.house7:b12.1]`. Current and power are positive into a line, transformer
+or load, and positive out of a source. Angles are in degrees.
+
+An OpenDSS source is an ideal voltage behind an impedance. Source power is
+measured at the ideal voltage, so it and the losses include that impedance.
+OpenDSS reports both without it. To compare, record the flow into the first line
+or transformer.
+
+Rows are written as the run goes on. If a step fails, the command exits with an
+error, and an interrupt ends it with status 130. Both keep the completed rows and
+still print the report.
 
 ## Energized-network scope and saved results
 

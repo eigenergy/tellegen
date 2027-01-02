@@ -149,13 +149,14 @@ pub use mc_pf::{
     prepare_mc_energized_network_json, prepare_mc_fixed_controls,
     prepare_mc_fixed_controls_energized_network, replay_mc_study_json, set_mc_pf_profile_clock,
     solve_bmopf_json, solve_mc_ac_pf_instance, solve_mc_module_json, solve_mc_study_json,
-    validate_bmopf_json, validate_mc_module, validate_mc_module_json, McComplex, McElementPort,
-    McExcludedEquipment, McExcludedIsland, McLoadBranchState, McLoadModelAssessment,
+    validate_bmopf_json, validate_mc_module, validate_mc_module_json, McChannel, McComplex,
+    McElementPort, McExcludedEquipment, McExcludedIsland, McLoadBranchState, McLoadModelAssessment,
     McLoadModelChange, McLoadModelStatus, McLoadPowerEdit, McNetworkScope, McPfDetail,
     McPfDetailQuery, McPfOptions, McPfProfile, McPfResult, McPfResultTables, McPfSession,
-    McPfSummary, McSimulationChunk, McSimulationOptions, McSimulationSession, McSimulationStatus,
-    McSimulationStep, McSourceReaction, McStepFailure, McStepStatus, McStudySnapshot,
-    McTerminalResult, McVoltageViolation, FIXED_CONTROLS_EXTENSION,
+    McPfSummary, McPowerExtreme, McQuantity, McSimulationChunk, McSimulationOptions,
+    McSimulationSession, McSimulationStatus, McSimulationStep, McSimulationTotals,
+    McSourceReaction, McStepFailure, McStepStatus, McStudySnapshot, McTerminalResult,
+    McVoltageExtreme, McVoltageViolation, FIXED_CONTROLS_EXTENSION,
 };
 #[cfg(feature = "sensitivity")]
 pub use plan::{
