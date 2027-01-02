@@ -81,14 +81,14 @@ export function packFiles(files: readonly CollectionFile[]): {
   bytes: Uint8Array;
 } {
   if (files.length > MAX_COLLECTION_FILES)
-    throw new Error("collection exceeds 4096 files");
+    throw new Error("the case exceeds 4096 files");
   let total = 0;
   for (const file of files) {
     if (typeof file.path !== "string" || !(file.bytes instanceof Uint8Array))
       throw new Error("invalid collection file");
     total += file.bytes.byteLength;
     if (total > MAX_COLLECTION_BYTES)
-      throw new Error("collection exceeds 64 MiB");
+      throw new Error("the case files exceed 64 MiB");
   }
   const names = boundedJson(files.map((file) => file.path));
   const offsets = new Uint32Array(files.length + 1);

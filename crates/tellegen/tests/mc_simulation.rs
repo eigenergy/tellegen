@@ -448,10 +448,7 @@ fn feeder_losses_leave_out_the_source_impedance() {
 
 #[test]
 fn totals_cover_the_completed_steps_of_a_failed_run() {
-    let options = McSimulationOptions {
-        max_retries: 0,
-        ..tight()
-    };
+    let options = options(|o| o.max_retries = 0);
     let text = feeder(OVERLOAD.0, OVERLOAD.1);
     let mut run = session(&text, options);
     run.run(3);

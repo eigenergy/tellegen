@@ -152,6 +152,8 @@ it("stops between batches, keeps the steps and goes on", async () => {
   expect(stopped.status).toBe("running");
   expect(simulation.completedSteps).toBe(2);
   expect(simulation.series("load_p_w")).toHaveLength(2);
+  for (const maxSteps of [0.5, NaN, -1])
+    await expect(simulation.run({ maxSteps })).rejects.toThrow("whole number");
   expect((await simulation.run({ maxSteps: 1 })).completed_steps).toBe(3);
   const end = await simulation.run();
   expect(end).toEqual(whole.progress);

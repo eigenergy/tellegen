@@ -166,7 +166,8 @@ voltages, currents and the full result are those of the last completed step.
 
 `totals()` holds the energy from the sources, into the loads, lost in the feeder
 and lost in the sources' own impedance, the peak source power, the lowest and highest load voltages with their
-load and time, and the time with a load outside the voltage band. Each step's
+load and time, and the time with a load outside the voltage band. That band is
+the load model's own, `v_min_pu` to `v_max_pu`, not a service limit. Each step's
 power counts for the whole step.
 
 To record more, call `observe` with PowerIO `McObservationRequest`s before the
@@ -206,9 +207,11 @@ Columns name their unit and place: `voltage_v[b12.1]`, `current_a[line.main:b12.
 or load, and positive out of a source. Angles are in degrees.
 
 An OpenDSS source is an ideal voltage behind an impedance. Source power and
-losses are those of the feeder, as OpenDSS reports them. The loss in the source's
-own impedance has separate columns and its own total. A `source` chosen with
-`--flows` is measured at the ideal voltage, before that impedance.
+losses are those of the feeder, as OpenDSS reports them. Losses also include
+capacitor banks and shunt reactors, which OpenDSS leaves out of its total. The
+loss in the source's own impedance has separate columns and its own total. A
+`source` chosen with `--flows` is measured at the ideal voltage, before that
+impedance.
 
 Rows are written as the run goes on. If a step fails, the command exits with an
 error, and an interrupt ends it with status 130. Both keep the completed rows and
