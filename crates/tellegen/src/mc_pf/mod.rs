@@ -18,12 +18,16 @@ pub(crate) mod input;
 mod linear;
 mod loads;
 mod network;
+mod observation;
 mod simulation;
 mod tables;
 
 pub use input::{
     parse_bmopf_instance, solve_bmopf_json, solve_mc_module_json, validate_bmopf_json,
     validate_mc_module, validate_mc_module_json,
+};
+pub use observation::{
+    McChannel, McPowerExtreme, McQuantity, McRecording, McSimulationTotals, McVoltageExtreme,
 };
 pub use simulation::{
     McSimulationChunk, McSimulationOptions, McSimulationSession, McSimulationStatus,

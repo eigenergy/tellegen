@@ -55,6 +55,10 @@
       "types": "./dist/validators.d.ts",
       "default": "./dist/validators.js"
     },
+    "./simulation": {
+      "types": "./dist/simulation.d.ts",
+      "default": "./dist/simulation.js"
+    },
     "./wasm": "./dist/wasm-pkg/tellegen_bg.wasm",
     "./places": "./dist/data/populated_places.json"
   },

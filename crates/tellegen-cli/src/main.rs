@@ -7,6 +7,7 @@
 //! tellegen < case.pio.json                    # base-case DC OPF response
 //! tellegen '{"formulation":"socwr"}' < case.pio.json
 //! tellegen solve-module < case.pio.json       # stored module in, solution module out
+//! tellegen simulate-mc Master.dss --csv steps.csv   # an OpenDSS time simulation
 //! tellegen plan < plan-request.json          # capacity planning proposal
 //! tellegen generate --request req.json --out DIR   # a synthetic grid and its report
 //! tellegen stats < case.pio.json              # structural statistics of a case
@@ -39,6 +40,7 @@ use tellegen::plan::CapacityPlanSpec;
 mod ots;
 #[cfg(feature = "contingency")]
 mod screen;
+mod simulate_mc;
 mod synth;
 
 const USAGE: &str =
@@ -76,6 +78,14 @@ const USAGE: &str =
                    for solve-mc. The first flag holds written taps and\n\
                    capacitor states and closed fuses; the second leaves out\n\
                    sections with no source; the limits admit larger cases.\n\
+     simulate-mc PATH [--csv FILE] [--voltages all|BUS,...]\n\
+                 [--flows line.NAME,load.NAME,...] [--include-root DIR]\n\
+                 [--controls-off] [--steps N] [--options JSON]\n\
+                 [--max-include-bytes N] [--max-properties N]\n\
+                   run an OpenDSS daily, yearly, duty-cycle or time simulation\n\
+                   with scheduled loads and controls off. Prints energy totals\n\
+                   and voltage extremes as JSON. --csv writes a row per step;\n\
+                   --voltages and --flows add columns to it.\n\
      study create|inspect|run|export|import PATH\n\
                    create, inspect, continue or move a durable Study.\n\
      plan\n\
@@ -165,22 +175,9 @@ fn main() -> ExitCode {
                             .to_owned(),
                     );
                 }
-                let overrides = std::env::args()
-                    .nth(2)
-                    .map(|text| {
-                        serde_json::from_str(&request_text(&text)?).map_err(|e| e.to_string())
-                    })
-                    .transpose()?
-                    .unwrap_or_default();
+                let overrides = json_overrides(std::env::args().nth(2).as_deref())?;
                 let (overrides, view) = McOutputView::split(overrides)?;
-                let resolved = tellegen::settings::resolve(
-                    &tellegen::settings::SettingsRequest::new(
-                        tellegen::settings::Calculation::McAcPf,
-                    )
-                    .with_overrides(overrides),
-                )?;
-                let options = serde_json::from_value(serde_json::Value::Object(resolved.effective))
-                    .map_err(|e| e.to_string())?;
+                let options = mc_pf_options(overrides)?;
                 let input = read_stdin()?;
                 solve_mc_command(arg == "solve-mc-bmopf", &input, options, view)
             });
@@ -188,6 +185,13 @@ fn main() -> ExitCode {
         "import-opendss" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
             return run(|| import_opendss(&args));
+        }
+        "simulate-mc" => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            return simulate_mc::command(&args, cancel_on_termination).unwrap_or_else(|error| {
+                eprintln!("tellegen: {error}");
+                ExitCode::FAILURE
+            });
         }
         "generate" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
@@ -350,6 +354,27 @@ fn solve_request(arg: &str, progress: bool) -> Result<ExitCode, String> {
         }
         Err(error) => Err(error.into()),
     }
+}
+
+/// The JSON object in an optional argument, or in the file it names as `@PATH`.
+fn json_overrides(
+    argument: Option<&str>,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    argument
+        .map(|text| serde_json::from_str(&request_text(text)?).map_err(|e| e.to_string()))
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
+/// Multiconductor power-flow options with `overrides` over the defaults.
+fn mc_pf_options(
+    overrides: serde_json::Map<String, serde_json::Value>,
+) -> Result<tellegen::McPfOptions, String> {
+    let resolved = tellegen::settings::resolve(
+        &tellegen::settings::SettingsRequest::new(tellegen::settings::Calculation::McAcPf)
+            .with_overrides(overrides),
+    )?;
+    serde_json::from_value(serde_json::Value::Object(resolved.effective)).map_err(|e| e.to_string())
 }
 
 /// The output a `solve-mc` call asks for, taken from its OPTIONS_JSON
@@ -744,6 +769,7 @@ fn describe_value() -> Result<serde_json::Value, String> {
             "mc_pf_result_tables": schemars::schema_for!(tellegen::McPfResultTables),
             "mc_pf_profile": schemars::schema_for!(tellegen::McPfProfile),
             "mc_pf_tables_view": schemars::schema_for!(McTablesView<'static>),
+            "mc_simulation_report": schemars::schema_for!(simulate_mc::SimulationReport),
             "mc_pf_solve_profile": schemars::schema_for!(McSolveProfile),
             "study_bundle": schemars::schema_for!(tellegen::document::StudyBundle),
             "study_create": schemars::schema_for!(tellegen::study_ops::CreateStudy),

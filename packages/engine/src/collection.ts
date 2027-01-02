@@ -67,11 +67,37 @@ export type ImportedCollectionCase = {
 let sequence = 0;
 const abortError = () =>
   new DOMException("Collection import cancelled", "AbortError");
-function boundedJson(value: unknown): string {
+export function boundedJson(value: unknown): string {
   const text = JSON.stringify(value);
   if (new TextEncoder().encode(text).length > MAX_METADATA_BYTES)
-    throw new Error("collection metadata exceeds 1 MiB");
+    throw new Error("metadata exceeds 1 MiB");
   return text;
+}
+
+export function packFiles(files: readonly CollectionFile[]): {
+  names: string;
+  /** One more than there are files: where each starts, and the end. */
+  offsets: Uint32Array;
+  bytes: Uint8Array;
+} {
+  if (files.length > MAX_COLLECTION_FILES)
+    throw new Error("more than 4096 files");
+  let total = 0;
+  for (const file of files) {
+    if (typeof file.path !== "string" || !(file.bytes instanceof Uint8Array))
+      throw new Error("invalid collection file");
+    total += file.bytes.byteLength;
+    if (total > MAX_COLLECTION_BYTES)
+      throw new Error("files exceed 64 MiB");
+  }
+  const names = boundedJson(files.map((file) => file.path));
+  const offsets = new Uint32Array(files.length + 1);
+  const bytes = new Uint8Array(total);
+  files.forEach((file, index) => {
+    bytes.set(file.bytes, offsets[index]);
+    offsets[index + 1] = offsets[index] + file.bytes.byteLength;
+  });
+  return { names, offsets, bytes };
 }
 function validName(name: string): void {
   if (!name || new TextEncoder().encode(name).length > 4096)
@@ -133,31 +159,13 @@ export class BrowserCaseCollection {
   ): Promise<BrowserCaseCollection> {
     validName(name);
     if (signal?.aborted) throw abortError();
-    if (files.length > MAX_COLLECTION_FILES)
-      throw new Error("collection exceeds 4096 files");
-    let total = 0;
-    for (const file of files) {
-      if (typeof file.path !== "string" || !(file.bytes instanceof Uint8Array))
-        throw new Error("invalid collection file");
-      total += file.bytes.byteLength;
-      if (total > MAX_COLLECTION_BYTES)
-        throw new Error("collection exceeds 64 MiB");
-    }
-    const names = boundedJson(files.map((file) => file.path));
-    const offsets = new Uint32Array(files.length + 1);
-    const bytes = new Uint8Array(total);
-    files.forEach((file, index) => {
-      bytes.set(file.bytes, offsets[index]);
-      offsets[index + 1] = offsets[index] + file.bytes.byteLength;
-    });
+    const packed = packFiles(files);
     const session = new BrowserCaseCollection(isolatedEngineHost(), signal);
     return session.open({
       op: "collection_files",
       collection: session.#handle,
       name,
-      names,
-      offsets,
-      bytes,
+      ...packed,
     });
   }
 

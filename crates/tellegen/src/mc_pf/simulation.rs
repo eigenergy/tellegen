@@ -4,11 +4,16 @@
 //! step from the previous step's voltages with the same factorization.
 
 use num_complex::Complex64;
-use powerio::{McSequentialSimulation, McStepSchedule};
+use powerio::{McObservationRequest, McSequentialSimulation, McStepSchedule};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::{input, profile_now, validate_options, McPfOptions, McPfSession, McPfSummary};
+use super::observation::{
+    absorbed_power, load_power, source_impedances, McChannel, McSimulationTotals, Observer,
+};
+use super::{
+    input, profile_now, validate_options, McComplex, McPfOptions, McPfSession, McPfSummary,
+};
 
 /// Settings of a [`McSimulationSession`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,7 +87,22 @@ pub struct McSimulationStep {
     pub damping: f64,
     /// Iterations of the attempt that converged.
     pub iterations: usize,
+    /// Power the sources deliver to the feeder, VA, after the loss in their
+    /// own impedance.
+    pub source_power: McComplex,
+    /// Power absorbed by all loads, VA.
+    pub load_power: McComplex,
+    /// Power absorbed by lines, transformers, capacitors and shunts, VA.
+    pub loss_power: McComplex,
+    /// Power absorbed by the impedance of OpenDSS sources, VA, in neither
+    /// `source_power` nor `loss_power`.
+    pub source_impedance_loss: McComplex,
+    /// The power-flow summary. Its source power and loss are those of the
+    /// ideal source voltages, so both include `source_impedance_loss`.
     pub summary: McPfSummary,
+    /// The recorded values, one per [`McSimulationSession::channels`] entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<f64>,
 }
 
 /// The step that stopped a simulation.
@@ -141,8 +161,10 @@ pub struct McSimulationChunk {
 /// their written settings. The network is prepared and factored once. Each
 /// step starts from the voltages of the step before it.
 ///
-/// The simulation's observation requests are not evaluated here. Read results
-/// from each step's summary and, between steps, from [`Self::power_flow`].
+/// Every step carries its summary, and [`Self::totals`] adds up energy and
+/// extremes. Call [`Self::observe`] to record voltages, currents and powers as
+/// well. Nothing else is stored, so a long run does not grow in memory unless
+/// the caller keeps its steps.
 #[derive(Debug)]
 pub struct McSimulationSession {
     simulation: McSequentialSimulation,
@@ -153,10 +175,14 @@ pub struct McSimulationSession {
     slots: Vec<(usize, usize)>,
     /// Branch count of each prepared load.
     branch_counts: Vec<usize>,
+    /// Prepared elements that are the impedance of an OpenDSS source.
+    source_impedances: Vec<usize>,
     /// Evaluated powers, in PowerIO load-branch order.
     sampled: Vec<(f64, f64)>,
     /// Step 0, solved while preparing and not yet handed out.
     first: Option<McSimulationStep>,
+    observer: Observer,
+    totals: McSimulationTotals,
     completed: u64,
     failure: Option<McStepFailure>,
 }
@@ -196,7 +222,8 @@ impl McSimulationSession {
         let (power_flow, used) = McPfSession::prepare(instance, &attempts, true)
             .map_err(|error| format!("simulation step 0 could not be solved: {error}"))?;
         let (slots, branch_counts) = load_slots(&simulation, &power_flow)?;
-        let first = completed_step(schedule, used, &power_flow);
+        let source_impedances = source_impedances(&power_flow);
+        let first = completed_step(schedule, used, &power_flow, &source_impedances)?;
         Ok(Self {
             sampled: vec![(0.0, 0.0); slots.len()],
             simulation,
@@ -204,7 +231,10 @@ impl McSimulationSession {
             attempts,
             slots,
             branch_counts,
+            source_impedances,
             first: Some(first),
+            observer: Observer::default(),
+            totals: McSimulationTotals::default(),
             completed: 0,
             failure: None,
         })
@@ -219,6 +249,30 @@ impl McSimulationSession {
     /// After a failure it holds the step before the failed one.
     pub fn power_flow(&self) -> &McPfSession {
         &self.power_flow
+    }
+
+    /// Record these values at every step, in place of any earlier request.
+    ///
+    /// The simulation's own requests are not recorded unless they are passed
+    /// here (`simulation().observations()`): an OpenDSS import asks for every
+    /// terminal voltage, which is large for a long run. Fails once a step has
+    /// been taken, so that every step has the same channels.
+    pub fn observe(&mut self, requests: &[McObservationRequest]) -> Result<(), String> {
+        if self.completed > 0 || self.failure.is_some() {
+            return Err("choose the values to record before the first step".to_owned());
+        }
+        self.observer = Observer::new(&self.power_flow, requests)?;
+        Ok(())
+    }
+
+    /// What each entry of [`McSimulationStep::values`] holds.
+    pub fn channels(&self) -> &[McChannel] {
+        &self.observer.channels
+    }
+
+    /// Totals over the completed steps.
+    pub fn totals(&self) -> &McSimulationTotals {
+        &self.totals
     }
 
     pub fn completed_steps(&self) -> u64 {
@@ -246,12 +300,26 @@ impl McSimulationSession {
         if self.completed == self.simulation.settings().step_count {
             return Ok(None);
         }
-        let step = match self.first.take() {
+        let mut step = match self.first.take() {
             Some(step) => step,
             None => self.solve(self.completed).inspect_err(|failure| {
                 self.failure = Some(failure.clone());
             })?,
         };
+        match self.observer.read(&self.power_flow) {
+            Ok(values) => step.values = values,
+            Err(message) => {
+                let failure = McStepFailure {
+                    step_index: self.completed,
+                    sample_time_s: step.schedule.sample_time.as_seconds_f64(),
+                    damping: vec![step.damping],
+                    message,
+                };
+                self.failure = Some(failure.clone());
+                return Err(failure);
+            }
+        }
+        self.totals.add(&step, &self.power_flow);
         self.completed += 1;
         Ok(Some(step))
     }
@@ -304,7 +372,12 @@ impl McSimulationSession {
             power[load][branch] = Complex64::new(p_w, q_var);
         }
         match self.power_flow.solve_powers(power, &self.attempts, started) {
-            Ok(used) => Ok(completed_step(schedule, used, &self.power_flow)),
+            Ok(used) => completed_step(schedule, used, &self.power_flow, &self.source_impedances)
+                .map_err(|message| {
+                    failure.damping = vec![self.power_flow.options().damping];
+                    failure.message = message;
+                    failure
+                }),
             Err(message) => {
                 failure.damping = self.attempts.iter().map(|o| o.damping).collect();
                 failure.message = message;
@@ -318,9 +391,12 @@ fn completed_step(
     schedule: McStepSchedule,
     used: usize,
     power_flow: &McPfSession,
-) -> McSimulationStep {
+    source_impedances: &[usize],
+) -> Result<McSimulationStep, String> {
     let summary = power_flow.summary().clone();
-    McSimulationStep {
+    let behind_source = absorbed_power(power_flow, source_impedances);
+    let feeder = |p: McComplex| (Complex64::new(p.re, p.im) - behind_source).into();
+    Ok(McSimulationStep {
         schedule,
         status: if used == 0 {
             McStepStatus::Converged
@@ -330,8 +406,13 @@ fn completed_step(
         attempts: used + 1,
         damping: power_flow.options().damping,
         iterations: summary.iterations,
+        source_power: feeder(summary.source_power_into_network),
+        load_power: load_power(power_flow)?.into(),
+        loss_power: feeder(summary.passive_loss),
+        source_impedance_loss: behind_source.into(),
         summary,
-    }
+        values: Vec::new(),
+    })
 }
 
 /// The prepared load and branch each PowerIO load branch drives, and the

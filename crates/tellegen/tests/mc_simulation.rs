@@ -1,5 +1,6 @@
 //! Sequential load simulation on small synthetic feeders.
 #![cfg(feature = "mc-pf")]
+use powerio::McObservationRequest as Request;
 use tellegen::{
     McPfOptions, McPfSession, McSimulationChunk, McSimulationOptions, McSimulationSession,
     McSimulationStatus, McStepStatus,
@@ -73,6 +74,7 @@ fn chunks_equal_single_steps_with_one_factorization() {
     assert_eq!(rest.status, McSimulationStatus::Finished);
     assert_eq!([first.steps, rest.steps].concat(), steps);
     assert_eq!(steps.len(), 7);
+    assert_eq!(single.totals(), chunked.totals());
     assert_eq!(
         single.power_flow().terminal_voltages(),
         chunked.power_flow().terminal_voltages()
@@ -278,4 +280,217 @@ fn steps_round_trip_as_json() {
         serde_json::from_str::<McSimulationChunk>(&text).unwrap(),
         chunk
     );
+}
+
+/// Every kind of recorded value, on the feeder's own equipment.
+fn all_requests() -> Vec<Request> {
+    vec![
+        Request::AllTerminalVoltages,
+        Request::SummaryEnergyAndLosses,
+        Request::SourcePowers {
+            sources: vec!["source".into()],
+        },
+        Request::LineFlows {
+            lines: vec!["l1".into(), "l2".into()],
+        },
+        Request::LoadPowers {
+            loads: vec!["wye".into(), "delta".into(), "one".into()],
+        },
+    ]
+}
+
+#[test]
+fn recorded_values_are_those_of_the_full_result() {
+    let mut run = session(&feeder(12.0, DAY), tight());
+    run.observe(&all_requests()).unwrap();
+    let labels: Vec<String> = run.channels().iter().map(ToString::to_string).collect();
+    let mut unique = labels.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), labels.len());
+    assert!(labels.contains(&"voltage_v[b2.4]".to_owned()), "{labels:?}");
+    assert!(labels.contains(&"p_w[line.l1:b1.2]".to_owned()));
+    while let Some(step) = run.step().unwrap() {
+        assert_eq!(step.values.len(), labels.len());
+        let result = run.power_flow().build_result().unwrap();
+        // Sum the detailed result's ports into the same columns.
+        let mut expected = std::collections::BTreeMap::new();
+        for t in &result.terminals {
+            let v = t.voltage;
+            expected.insert(
+                format!("voltage_v[{}.{}]", t.bus, t.terminal),
+                v.re.hypot(v.im),
+            );
+        }
+        let mut currents = std::collections::BTreeMap::<String, (f64, f64)>::new();
+        let mut add = |site: String, power: tellegen::McComplex, current: tellegen::McComplex| {
+            *expected.entry(format!("p_w[{site}]")).or_insert(0.0) += power.re;
+            *expected.entry(format!("q_var[{site}]")).or_insert(0.0) += power.im;
+            let sum = currents.entry(format!("current_a[{site}]")).or_default();
+            *sum = (sum.0 + current.re, sum.1 + current.im);
+        };
+        for p in &result.element_ports {
+            let site = format!("{}.{}:{}.{}", p.kind, p.element, p.bus, p.terminal);
+            add(site, p.power_into_element, p.current_into_element);
+        }
+        for s in &result.source_reactions {
+            // An OpenDSS source is an ideal voltage behind its impedance.
+            let bus = "_pio_vsource_source_emf";
+            let site = format!("source.{}:{bus}.{}", s.source, s.terminal);
+            add(site, s.power_into_network, s.current_into_network);
+        }
+        expected.extend(currents.into_iter().map(|(k, (re, im))| (k, re.hypot(im))));
+        let mut compared = 0;
+        for (label, value) in labels.iter().zip(&step.values) {
+            if label.contains("_deg[") {
+                assert!((-180.0..=180.0).contains(value), "{label} {value}");
+                continue;
+            }
+            let other = *expected
+                .get(label)
+                .unwrap_or_else(|| panic!("{label} not in {:?}", expected.keys()));
+            assert!((value - other).abs() < 1e-6, "{label}: {value} {other}");
+            compared += 1;
+        }
+        assert!(compared > 60, "{compared}");
+    }
+}
+
+#[test]
+fn totals_add_up_the_steps() {
+    // Half-hour steps tell energy apart from summed power.
+    let text = feeder(12.0, DAY).replace("stepsize=1h number=7", "stepsize=30m number=14");
+    let mut run = session(&text, tight());
+    let chunk = run.run(usize::MAX);
+    let totals = run.totals();
+    assert_eq!((totals.steps, totals.retried_steps), (14, 0));
+    assert_eq!(totals.duration_s, 7.0 * 3600.0);
+    let energy = |power: &dyn Fn(&tellegen::McSimulationStep) -> f64| -> f64 {
+        chunk.steps.iter().map(|s| power(s) * 0.5).sum()
+    };
+    let source = energy(&|s| s.source_power.re);
+    let load = energy(&|s| s.load_power.re);
+    assert!(load > 1000.0 && totals.loss_energy_wh.re > 0.0);
+    assert!((totals.source_energy_wh.re - source).abs() < 1e-6);
+    assert!((totals.load_energy_wh.re - load).abs() < 1e-6);
+    for (source, used) in [
+        (
+            totals.source_energy_wh.re,
+            totals.load_energy_wh.re + totals.loss_energy_wh.re,
+        ),
+        (
+            totals.source_energy_wh.im,
+            totals.load_energy_wh.im + totals.loss_energy_wh.im,
+        ),
+    ] {
+        assert!(
+            (source - used).abs() < 1e-4 * source.abs(),
+            "{source} {used}"
+        );
+    }
+
+    let by = |value: &dyn Fn(&tellegen::McSimulationStep) -> f64| {
+        let mut best = &chunk.steps[0];
+        for step in &chunk.steps {
+            if value(step) > value(best) {
+                best = step;
+            }
+        }
+        (value(best), best.schedule.step_index)
+    };
+    let peak = totals.peak_source_power.unwrap();
+    assert_eq!((peak.p_w, peak.step_index), by(&|s| s.source_power.re));
+    let low = totals.lowest_load_voltage.as_ref().unwrap();
+    let (value, step) = by(&|s| -s.summary.min_voltage_pu.unwrap());
+    assert_eq!((-low.voltage_pu, low.step_index), (value, step));
+    assert_eq!(low.sample_time_s, 1800.0 * (step + 1) as f64);
+    assert_eq!(low.bus, "b2");
+    let high = totals.highest_load_voltage.as_ref().unwrap();
+    assert_eq!(
+        high.voltage_pu,
+        by(&|s| s.summary.max_voltage_pu.unwrap()).0
+    );
+}
+
+#[test]
+fn feeder_losses_leave_out_the_source_impedance() {
+    let mut run = session(&feeder(12.0, DAY), tight());
+    while let Some(step) = run.step().unwrap() {
+        let result = run.power_flow().build_result().unwrap();
+        let sum = |wanted: &dyn Fn(&str) -> bool| -> (f64, f64) {
+            let ports = result.element_ports.iter();
+            ports
+                .filter(|p| p.kind != "load" && wanted(&p.element))
+                .fold((0.0, 0.0), |(p, q), port| {
+                    (
+                        p + port.power_into_element.re,
+                        q + port.power_into_element.im,
+                    )
+                })
+        };
+        let impedance = "_pio_vsource_source_impedance";
+        let close = |a: tellegen::McComplex, b: (f64, f64)| {
+            assert!((a.re - b.0).abs() < 1e-6 && (a.im - b.1).abs() < 1e-6);
+        };
+        let behind = sum(&|name| name == impedance);
+        assert!(behind.0 > 0.0);
+        close(step.source_impedance_loss, behind);
+        close(step.loss_power, sum(&|name| name != impedance));
+        // What leaves the source bus is what the feeder's first line takes.
+        let into_l1 = result
+            .element_ports
+            .iter()
+            .filter(|p| p.element == "l1" && p.bus == "sourcebus");
+        let p: f64 = into_l1.map(|p| p.power_into_element.re).sum();
+        assert!((step.source_power.re - p).abs() < 1e-3, "{p}");
+    }
+}
+
+#[test]
+fn totals_cover_the_completed_steps_of_a_failed_run() {
+    let options = options(|o| o.max_retries = 0);
+    let text = feeder(OVERLOAD.0, OVERLOAD.1);
+    let mut run = session(&text, options);
+    run.run(3);
+    let mut first = session(&text, options);
+    first.run(1);
+    assert_eq!(run.totals(), first.totals());
+    assert_eq!(run.totals().steps, 1);
+
+    let mut retried = session(&text, tight());
+    retried.run(3);
+    assert_eq!(retried.totals().retried_steps, 1);
+    assert_eq!(retried.totals().outside_voltage_band_s, 3600.0);
+}
+
+#[test]
+fn recording_is_chosen_before_the_first_step_and_names_must_exist() {
+    let mut run = session(&feeder(12.0, DAY), tight());
+    for (request, reason) in [
+        (
+            Request::LineFlows {
+                lines: vec!["none".into()],
+            },
+            "no line `none`",
+        ),
+        (
+            Request::TransformerFlows {
+                transformers: vec!["l1".into()],
+            },
+            "no transformer `l1`",
+        ),
+        (
+            Request::TerminalVoltages {
+                terminals: vec![("b1".into(), "9".into())],
+            },
+            "b1:9",
+        ),
+    ] {
+        let error = run.observe(&[request]).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+    let step = run.step().unwrap().unwrap();
+    assert!(step.values.is_empty() && run.channels().is_empty());
+    let error = run.observe(&all_requests()).unwrap_err();
+    assert!(error.contains("before the first step"), "{error}");
 }

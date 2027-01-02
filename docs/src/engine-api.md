@@ -10,6 +10,7 @@ Use the public exports in the package root.
 | Solve once or edit a study | [Module solves and studies](#solves-and-studies) |
 | Check outages or time response | [Contingencies](#contingency-studies) and [RMS](#rms-dynamic-simulation) |
 | Run a hydraulic simulation | [Water networks](#water-networks-experimental) |
+| Run an OpenDSS time study | [Distribution time simulation](#distribution-time-simulation) |
 | Build a synthetic network | [Transmission](#synthetic-grid-generation) and [distribution](#generate-distribution-feeders) |
 | Connect to a server | [Transports](#transports) and [HTTP API](#http-api) |
 | Validate an output | [Result validation](#result-validation) |
@@ -425,6 +426,40 @@ The water records are generated from the Rust types
 follow serde's deserialize contract, so defaulted fields are optional, and
 outputs its serialize contract, so every field is present).
 
+## Distribution time simulation
+
+`@tellegen/engine/simulation` runs the daily, yearly, duty-cycle or time study of
+an OpenDSS script in a worker of its own. Import it apart from the package root.
+
+```ts
+import { createMcSimulation } from "@tellegen/engine/simulation";
+
+const simulation = await createMcSimulation(files, "feeder/Master.dss", {
+  record: { voltages: ["all"] },
+});
+const progress = await simulation.run({
+  onProgress: (now) => console.log(now.completed_steps),
+});
+const supply = simulation.series("source_p_w");
+simulation.free();
+```
+
+- `createMcSimulation(files, main, request?, signal?)`: reads the script at
+  `main` among `files` (`{ path, bytes }`), factors the network and solves the
+  first step. `request` sets the solver options, what to record and whether to
+  leave automatic controls off. Aborting `signal` ends the worker at once.
+- `run({ maxSteps?, onProgress? })`: solves further steps and resolves with the
+  progress at the end, at a failed step or after `stop()`. Another `run` goes on
+  from there.
+- `info`: the step count and length, the recorded channels and the import's
+  warnings. `series(column)` returns one value over the completed steps and
+  `channelsAt(step)` all channels at one step.
+- `free()`: ends the worker and its memory.
+
+The recorded numbers can take up to 512 MiB; record fewer buses for a longer
+study. [Multiconductor AC power flow](multiconductor-pf.md) describes what a
+study models and the same run from the command line.
+
 ## Synthetic grid generation
 
 - `createSynthSession(request, { osm?, places?, signal? })`: opens a staged
@@ -677,7 +712,7 @@ HTTPS source URL, related transmission case ID, and PF option defaults. The
 ## Result validation
 
 The engine package checks responses from imports, power flow, OPF, studies,
-settings, layouts, synthetic grid generation and RMS simulation against schemas generated from their Rust records. This includes
+settings, layouts, synthetic grid generation, RMS simulation and distribution time simulation against schemas generated from their Rust records. This includes
 the separate AC OPF worker and the dimensions and indices of packed arrays.
 HTTP metadata, solutions, saved results and streamed sensitivities use the
 server's serialized types. Invalid results name the affected field; an invalid

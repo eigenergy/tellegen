@@ -61,8 +61,12 @@ pub fn output_schema() -> serde_json::Value {
     outputs::schema()
 }
 
+#[cfg(any(feature = "mc-pf", feature = "powerio-collections"))]
+mod files;
 #[cfg(feature = "rms")]
 pub mod rms;
+#[cfg(feature = "mc-pf")]
+mod simulation;
 #[cfg(feature = "synth")]
 mod synth;
 

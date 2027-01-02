@@ -13,6 +13,7 @@ import type {
   WasmDistributionSession,
   WasmMcInput,
   WasmMcPfSession,
+  WasmMcSimulation,
   WasmModule,
   WasmRetainedBalancedIngest,
   WasmRetainedIngest,
@@ -134,6 +135,22 @@ export type EngineRequest =
       study_title: string;
     }
   | { op: "mc_pf_session_free"; session: number }
+  | {
+      op: "mc_simulation_new";
+      simulation: number;
+      names: string;
+      offsets: Uint32Array;
+      bytes: Uint8Array;
+      main: string;
+      request: string;
+    }
+  | {
+      op: "mc_simulation_advance";
+      simulation: number;
+      max_steps: number;
+      budget_ms: number;
+    }
+  | { op: "mc_simulation_free"; simulation: number }
   | { op: "memory_stats" }
   | { op: "reset_peak_memory" }
   | {
@@ -235,6 +252,14 @@ export interface McPfResultBuffersValue {
   values: Float64Array;
 }
 
+/** The steps one batch of a time simulation completed, one row after another,
+ * and its progress as JSON. */
+export interface McSimulationBatchValue {
+  kind: "mc_simulation_batch";
+  progress: string;
+  rows: Float64Array;
+}
+
 export interface DistExportValue {
   kind: "mc_dist_export";
   metadata: string;
@@ -244,13 +269,17 @@ export interface DistExportValue {
 /** One engine answer: wasm JSON text, nothing, a numeric array, a synthetic
  * preview, or packed result columns. */
 export type EngineValue =
-  string | null | Float64Array | Uint8Array | SynthPreviewValue | McPfResultBuffersValue | DistExportValue;
+  string | null | Float64Array | Uint8Array | SynthPreviewValue | McPfResultBuffersValue
+  | McSimulationBatchValue | DistExportValue;
 
 /** The buffers an answer moves to the caller instead of copying. */
 export function transferables(value: EngineValue): Transferable[] {
   if (value instanceof Float64Array || value instanceof Uint8Array) return [value.buffer];
   if (value && typeof value === "object" && value.kind === "mc_dist_export") {
     return value.files.map((bytes) => bytes.buffer);
+  }
+  if (value && typeof value === "object" && value.kind === "mc_simulation_batch") {
+    return [value.rows.buffer];
   }
   if (
     value !== null &&
@@ -316,6 +345,7 @@ export interface EngineHandles {
   /** Parsed balanced modules kept for geo updates and studies. */
   balancedInputs: Map<number, WasmBalancedInput>;
   mcPfSessions: Map<number, WasmMcPfSession>;
+  mcSimulations: Map<number, WasmMcSimulation>;
   /** Parsed multiconductor modules kept for calculations. */
   mcInputs: Map<number, WasmMcInput>;
   distributionSessions: Map<number, WasmDistributionSession>;
@@ -329,6 +359,7 @@ export function emptyHandles(): EngineHandles {
     studies: new Map(),
     balancedInputs: new Map(),
     mcPfSessions: new Map(),
+    mcSimulations: new Map(),
     mcInputs: new Map(),
     distributionSessions: new Map(),
     synthSessions: new Map(),
@@ -669,6 +700,35 @@ export function runRequest(
     case "mc_pf_session_free":
       handles.mcPfSessions.get(req.session)?.free();
       handles.mcPfSessions.delete(req.session);
+      return null;
+    case "mc_simulation_new": {
+      const simulation = new mod.McSimulation(
+        req.names,
+        req.offsets,
+        req.bytes,
+        req.main,
+        req.request,
+      );
+      handles.mcSimulations.set(req.simulation, simulation);
+      return simulation.info();
+    }
+    case "mc_simulation_advance": {
+      const simulation = handles.mcSimulations.get(req.simulation);
+      if (!simulation) throw new Error("the simulation was closed");
+      const batch = simulation.advance(req.max_steps, req.budget_ms);
+      try {
+        return {
+          kind: "mc_simulation_batch",
+          progress: batch.progress(),
+          rows: batch.take_rows(),
+        };
+      } finally {
+        batch.free();
+      }
+    }
+    case "mc_simulation_free":
+      handles.mcSimulations.get(req.simulation)?.free();
+      handles.mcSimulations.delete(req.simulation);
       return null;
     case "memory_stats":
       return mod.memory_stats();
