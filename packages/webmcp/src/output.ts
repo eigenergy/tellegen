@@ -77,6 +77,8 @@ const DIAGNOSTICS: Schema = {
   },
 };
 
+const TIME_STATUS = ["finished", "stopped", "failed", "reading", "running", "not_run"];
+
 /** The `data` fields of each tool. Tools absent here report an open object. */
 export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
   inspect_settings: SETTINGS,
@@ -153,6 +155,36 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     run: { type: "object" },
     traces: { type: "object" },
     failure: { type: "string" },
+  },
+  simulate_distribution_time: {
+    ...CONTEXT,
+    status: { type: "string", enum: TIME_STATUS },
+    completed_steps: { type: "integer", minimum: 0 },
+    step_count: { type: "integer", minimum: 0 },
+    step_s: { type: "number" },
+    retried_steps: described(
+      { type: "integer", minimum: 0 },
+      "Steps that converged only with a lower damping factor.",
+    ),
+    lowest_load_voltage: nullable("object"),
+    highest_load_voltage: nullable("object"),
+    peak_supply: nullable("object"),
+    energy_kwh: { type: "object" },
+    outside_limits: nullable("object"),
+    failure: { type: "object" },
+    load_edits_ignored: { type: "integer", minimum: 0 },
+    import_notes: { type: "integer", minimum: 0 },
+  },
+  query_distribution_time: {
+    ...CONTEXT,
+    status: { type: "string", enum: TIME_STATUS },
+    completed_steps: { type: "integer", minimum: 0 },
+    time_s: nullable("number"),
+    total: { type: "integer", minimum: 0 },
+    returned: { type: "integer", minimum: 0 },
+    rows: { type: "array", items: { type: "object" } },
+    missing_count: { type: "integer", minimum: 0 },
+    missing_ids: { type: "array", items: { type: "string" } },
   },
   inspect_case: { ...CONTEXT, deck_revision: nullable("string") },
   screen_contingencies: {

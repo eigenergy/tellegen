@@ -3,6 +3,7 @@ import {
   createTellegenPlanningTools,
   selectedStudyTools,
   createTellegenTools,
+  DISTRIBUTION_TIME_TOOL_NAMES,
   WATER_TOOL_NAMES,
   DEFAULT_OUTPUT_BUDGET,
   DEFAULT_TOOL_TIMEOUT_MS,
@@ -251,7 +252,10 @@ async function register(
     const dynamics = general.filter((tool) => tool.name === "simulate_dynamics" && adapter.dynamicsAvailable);
     const water = adapter.water;
     const waterTools = general.filter((tool) => WATER_TOOL_NAMES.includes(tool.name));
-    tools.push(...general.filter((tool) => !dynamics.includes(tool) && !waterTools.includes(tool)));
+    const time = adapter.distributionTime;
+    const timeTools = general.filter((tool) => DISTRIBUTION_TIME_TOOL_NAMES.includes(tool.name));
+    const conditional = [...dynamics, ...waterTools, ...timeTools];
+    tools.push(...general.filter((tool) => !conditional.includes(tool)));
     if (adapter.studies) tools.push(...selectedStudyTools(adapter.studies, options, selection));
     tools.push(...custom);
     if (!selection && options.debugTool)
@@ -272,6 +276,8 @@ async function register(
     if (dynamics.length) groups.push({ tools: dynamics, available: () => adapter.dynamicsAvailable!() });
     if (water && waterTools.length)
       groups.push({ tools: waterTools, available: () => water.available() });
+    if (time && timeTools.length)
+      groups.push({ tools: timeTools, available: () => time.available() });
     const independentGroups = groups.length;
     const planning = adapter.planning;
     if (planning) {
@@ -295,6 +301,7 @@ async function register(
     };
     if (dynamics.length) subscribe(adapter.onDynamicsAvailabilityChange?.bind(adapter));
     if (water && waterTools.length) subscribe(water.onAvailabilityChange?.bind(water));
+    if (time && timeTools.length) subscribe(time.onAvailabilityChange?.bind(time));
     if (planning && groups.length > independentGroups) subscribe(planning.onAvailabilityChange.bind(planning));
     await refresh();
     return handle;

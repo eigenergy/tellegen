@@ -39,6 +39,8 @@ const methods = {
   select_case: "cases.selectCase",
   solve_multiconductor_pf: "solveMulticonductorPowerFlow",
   simulate_dynamics: "simulateDynamics",
+  simulate_distribution_time: "distributionTime.simulate",
+  query_distribution_time: "distributionTime.query",
   inspect_settings: "settings",
   update_settings: "settings",
   reset_settings: "settings",
@@ -186,6 +188,10 @@ export function hostTools(options: TellegenHostOptions) {
       if (name === "apply_capacity_plan") include("planning.proposalAvailable");
     }
     if (methods[name] === "studies.execute") include("studies.inputSchema");
+    if (methods[name].startsWith("distributionTime.")) {
+      include("distributionTime.available");
+      include("distributionTime.onAvailabilityChange", true);
+    }
     if (name === "simulate_dynamics") {
       include("dynamicsAvailable", true);
       if (selected.dynamicsAvailable) include("onDynamicsAvailabilityChange", true);

@@ -85,6 +85,7 @@ import { lineName } from './format.js';
 import { bindingBranches, resultStatus } from './diagram/verdict.js';
 import { assessLoading } from './diagram/transmission-results.js';
 import { createWaterWebMcpAdapter } from './webmcp-water.js';
+import { createDistributionTimeAdapter, timeStatus } from './webmcp-distribution-time.js';
 export type {
 	WebMcpStudyHost,
 	WebMcpPlanningHost,
@@ -686,6 +687,9 @@ async function inspect(
 			solving: c.solving,
 			can_solve: !!c.mcPfSupported,
 			unavailable_reason: c.mcPfReason ?? null,
+			...(ctrl.app.preferences.experimental && c.time.source
+				? { time_simulation: { status: timeStatus(c), completed_steps: c.time.completed } }
+				: {}),
 			solution: c.result
 				? {
 						converged: c.result.converged,
@@ -2765,6 +2769,12 @@ export function createTellegenWebMcpAdapter(
 		// Water networks are experimental too: their tools register only while
 		// the setting is on and the build has a water engine.
 		water: createWaterWebMcpAdapter(ctrl, enqueue),
+		distributionTime: createDistributionTimeAdapter(
+			ctrl,
+			enqueue,
+			() => displayedRevision(ctrl),
+			liveContext
+		),
 		// Dynamics is experimental: simulate_dynamics is registered only while
 		// the user has it on in Settings.
 		dynamicsAvailable: () => ctrl.app.dynamicsEnabled,

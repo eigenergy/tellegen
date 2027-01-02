@@ -341,11 +341,53 @@ export interface TellegenWaterAdapter {
   ): MaybePromise<ToolPayload>;
 }
 
+export interface SimulateDistributionTimeInput {
+  caseId: string;
+  expectedRevision: string;
+  /** Solve at most this many further steps; all that remain when absent. */
+  maxSteps?: number;
+  /** Voltage limits to judge by, per unit of the rated voltage. */
+  lowerLimitPu?: number;
+  upperLimitPu?: number;
+  /** Run a script that leaves automatic controls on, without them. */
+  controlsOff?: boolean;
+}
+
+export interface QueryDistributionTimeInput {
+  caseId: string;
+  expectedRevision?: string;
+  busIds?: string[];
+  /** Read the last step at or before this time; the whole run when absent. */
+  timeS?: number;
+  sortBy?: "lowest_pu" | "highest_pu" | "outside_s";
+  limit: number;
+}
+
+/**
+ * OpenDSS time simulations (experimental) of the displayed distribution case.
+ * The tools are registered only while `available` returns true.
+ */
+export interface TellegenDistributionTimeAdapter {
+  available(): boolean;
+  /** Subscribe to changes of `available`. Returns the unsubscribe function. */
+  onAvailabilityChange?(listener: () => void): () => void;
+  simulate(
+    input: SimulateDistributionTimeInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
+  query(
+    input: QueryDistributionTimeInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
+}
+
 export interface TellegenWebMcpAdapter {
   comparison?(name:import("./comparisons.js").ComparisonToolName,input:Record<string,unknown>,signal:AbortSignal): MaybePromise<ToolPayload>;
   saveAnalysis?(input:Record<string,unknown>,signal:AbortSignal):MaybePromise<ToolPayload>;
   /** Water networks, when the host opens them. */
   water?: TellegenWaterAdapter;
+  /** OpenDSS time simulations, when the host runs them. */
+  distributionTime?: TellegenDistributionTimeAdapter;
   /** RMS dynamic simulation of the displayed case with its .dyr data. */
   simulateDynamics?(
     input: SimulateDynamicsInput,

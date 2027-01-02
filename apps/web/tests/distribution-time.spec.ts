@@ -6,6 +6,13 @@ import { expect, test } from './fixtures/page-errors.js';
 import { openSettings } from './fixtures/chrome.js';
 import { storedZip } from './fixtures/collection-zip.js';
 import { timeFeeder } from './fixtures/time-feeder.js';
+import {
+	callTool,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness,
+	listTools
+} from './fixtures/planning-case.js';
 
 const calculation = (page: Page) =>
 	page.getByRole('combobox', { name: 'Calculation', exact: true }).filter({ visible: true });
@@ -219,6 +226,43 @@ test('a script that cannot run names the reason', async ({ page }) => {
 		'\nnew regcontrol.tap transformer=t1 winding=2 vreg=230 band=4 ptratio=1';
 	await open(page, files);
 	await expect(panel(page).getByRole('alert')).toContainText(/control/i, { timeout: 30_000 });
+});
+
+test('an agent runs the day in parts and reads its voltages', async ({ page }) => {
+	await installWebMcpHarness(page);
+	await open(page);
+	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
+	await expect(panel(page)).toContainText('288 steps of 5 min');
+	await grantCaseAccess(page, 'Modify');
+	const inspected = await callTool(page, 'inspect_case', {});
+	if (!inspected.ok) throw new Error(inspected.error.message);
+	expect(inspected.data).toMatchObject({ time_simulation: { status: 'not_run' } });
+	const { case_id, revision } = inspected.data as { case_id: string; revision: string };
+	const input = { case_id, expected_revision: revision };
+	expect(await callTool(page, 'query_distribution_time', { case_id })).toMatchObject({
+		ok: false,
+		error: { code: 'CASE_DATA_UNAVAILABLE' }
+	});
+	const part = await confirmTool(page, 'simulate_distribution_time', { ...input, max_steps: 100 });
+	expect(part).toMatchObject({
+		ok: true,
+		data: { status: 'stopped', completed_steps: 100, step_count: 288 }
+	});
+	const all = await confirmTool(page, 'simulate_distribution_time', {
+		...input,
+		lower_limit_pu: 0.99
+	});
+	expect(all).toMatchObject({
+		ok: true,
+		data: { status: 'finished', completed_steps: 288, outside_limits: { low_pu: 0.99 } }
+	});
+	// The person sees the same run.
+	await expect(panel(page).getByRole('button', { name: 'Run again' })).toBeVisible();
+	const answer = await callTool(page, 'query_distribution_time', { case_id, limit: 2 });
+	expect(answer).toMatchObject({ ok: true, data: { time_s: null, returned: 2 } });
+	const noon = await callTool(page, 'query_distribution_time', { case_id, time_s: 43_250 });
+	expect(noon).toMatchObject({ ok: true, data: { time_s: 43_200 } });
+	expect(await listTools(page)).toContain('simulate_distribution_time');
 });
 
 test('the chart and the panel move the time during playback', async ({ page }) => {

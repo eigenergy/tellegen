@@ -251,6 +251,8 @@ terminals by number. Choose `section` as `voltages` for AC bus results.
 | `run_calculation`             | Run the selected calculation. If it fails, the preceding result stays on screen.                                                     |
 | `solve_multiconductor_pf`     | Run multiconductor AC power flow on the displayed distribution case.                                                                 |
 | `simulate_dynamics`           | Run an RMS simulation of the displayed case with its `.dyr` data after events and return the screening verdict and figures.          |
+| `simulate_distribution_time`  | Run the OpenDSS time study of the displayed distribution case and return its voltage extremes, energy, losses and time outside the limits. |
+| `query_distribution_time`     | Read bus voltages of that run: each bus's lowest and highest, or every phase at one time.                                            |
 | `inspect_water_network`       | Describe the shared water network and its results.                 |
 | `query_water_network`         | Return a bounded set of water nodes or links with pressures, flows, velocities or pump power at one instant.                        |
 | `simulate_water`              | Run an extended period simulation of a water network and return its lowest pressure, largest flow and tank levels.                  |
@@ -302,6 +304,17 @@ and, with `trace_points`, up to four traces (`coi:f`, `f:<bus>`, `vm:<bus>`,
 change the case; the run shows in the Dynamics panel, marked as the agent's,
 unless `show_in_app` is false. `import_case` with a `.dyr` file attaches it to
 the displayed case and returns what it linked.
+
+`simulate_distribution_time` runs a daily, yearly, duty-cycle or time study
+opened from an OpenDSS script, the same run as in the panel. It reads the
+script again, so load edits are not included; `load_edits_ignored` counts
+them. Voltage limits given to it stay set in the panel. With `max_steps` a
+long study can run over several calls, each going on from the last step. A
+cancelled call, or one past the time limit, also keeps its completed steps.
+`query_distribution_time` then reads voltages per unit of the rated voltage,
+each phase to its neutral. For a case with such a script, `inspect_case`
+reports `time_simulation`. Exporting the run as CSV and comparing runs stay in
+the panel. Both tools need **Experimental features** in Settings.
 
 `export_case` downloads the file to the user's computer and returns its name,
 size, and PowerIO's findings about what the target format cannot represent; the
@@ -372,6 +385,7 @@ The message says what to do for that call; the code is stable.
 | `SENSITIVITY_UNAVAILABLE` | The calculation shown has no sensitivity for the requested target. | Run a calculation that has one (DC OPF for prices), or change the target. |
 | `PREVIEW_UNAVAILABLE` | The calculation shown cannot predict the effect of an edit. | Use `update_case` to apply the edit and recalculate the case. |
 | `DYNAMICS_OFF` | Dynamic simulation is turned off in Settings. | Ask the person to turn Dynamics on in Settings. |
+| `TIME_SIMULATION_OFF` | OpenDSS time simulation is turned off (Experimental features in Settings). | Ask the person to turn on Experimental features in Settings. |
 | `WATER_OFF` | Water networks are turned off (Experimental features in Settings), or this build has no water engine. | Ask the person to turn on Experimental features in Settings. |
 | `DYNAMICS_ATTACHED` | The case already has dynamic data and the import would replace it. | Ask the person, then call `import_case` with `replace_dynamics: true`. |
 | `TRACE_UNAVAILABLE` | The browser cannot compute the checksum that identifies the case data. | Use a browser with Web Crypto, on an https page or localhost. |

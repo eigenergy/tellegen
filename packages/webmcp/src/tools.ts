@@ -7,6 +7,7 @@ import type {
   StudyToolName,
   TellegenToolDefinition,
   TellegenToolActivityEvent,
+  TellegenDistributionTimeAdapter,
   TellegenWaterAdapter,
   TellegenWebMcpAdapter,
   ToolPayload,
@@ -28,6 +29,8 @@ import {
   validateSelectCase,
   validateSolveMulticonductor,
   validateSimulateDynamics,
+  validateSimulateDistributionTime,
+  validateQueryDistributionTime,
   validateResetCase,
   validateUpdateCase,
   validateExportCase,
@@ -841,6 +844,9 @@ export function createTellegenTools(
         },
       ]
     : [];
+  const timeTools: ToolSpec[] = adapter.distributionTime
+    ? createDistributionTimeTools(adapter.distributionTime, tracked)
+    : [];
   const fileTools: ToolSpec[] = adapter.files
     ? createFileTools(adapter.files, tracked)
     : [];
@@ -863,6 +869,7 @@ export function createTellegenTools(
     ...fileTools,
     ...mcTools,
     ...dynamicsTools,
+    ...timeTools,
     ...waterTools,
     {
       name: "inspect_case",
@@ -1208,6 +1215,114 @@ const MAX_IMPORT_TEXT_LENGTH = MAX_IMPORT_TEXT;
 
 /** The water tools' names: registered together, and only while the host's
  * water adapter says water is available. */
+/** The tools that come and go with OpenDSS time simulation. */
+export const DISTRIBUTION_TIME_TOOL_NAMES: readonly string[] = [
+  "simulate_distribution_time",
+  "query_distribution_time",
+];
+
+function createDistributionTimeTools(
+  time: TellegenDistributionTimeAdapter,
+  tracked: Tracked,
+): ToolSpec[] {
+  const caseId = { type: "string", description: "Case ID from inspect_case." };
+  const revision = {
+    type: "string",
+    description: "Displayed revision from inspect_case.",
+  };
+  const limit = {
+    type: "number",
+    exclusiveMinimum: 0,
+    exclusiveMaximum: 2,
+  };
+  return [
+    {
+      name: "simulate_distribution_time",
+      title: "Simulate distribution over time",
+      description:
+        "Run the OpenDSS daily, yearly, duty-cycle or time study of the displayed distribution case: loads follow their schedules, everything else stays fixed. Reads the original script, so edited loads are ignored. Returns load voltage extremes, energy, feeder losses and time outside the limits. A call after a shortened run goes on from its last step; after a finished run it starts again.",
+      inputSchema: objectSchema(
+        {
+          case_id: caseId,
+          expected_revision: revision,
+          max_steps: {
+            type: "integer",
+            minimum: 1,
+            description: "Most steps to solve in this call. Defaults to all that remain.",
+          },
+          lower_limit_pu: {
+            ...limit,
+            description:
+              "Lower voltage limit, per unit of rated. Limits stay set in the panel. Defaults to those set there.",
+          },
+          upper_limit_pu: {
+            ...limit,
+            description: "Upper voltage limit, per unit of rated.",
+          },
+          controls_off: {
+            type: "boolean",
+            description:
+              "Run a script that leaves its automatic controls on without them. Tell the person, since results can differ from OpenDSS.",
+          },
+        },
+        ["case_id", "expected_revision"],
+      ),
+      execute: tracked(
+        "simulate_distribution_time",
+        "Simulate distribution over time",
+        validateSimulateDistributionTime,
+        (input, signal) => time.simulate(input, signal),
+        "abortable",
+      ),
+      annotations: annotations(false),
+    },
+    {
+      name: "query_distribution_time",
+      title: "Query a distribution time run",
+      description:
+        "Read bus voltages from the displayed case's time simulation, per unit of rated, each phase to its neutral. Without time_s, each bus's lowest and highest over the run and when. With time_s, every phase at the last step at or before it. Ranks buses, lowest voltage first, unless bus_ids names them.",
+      inputSchema: objectSchema(
+        {
+          case_id: caseId,
+          expected_revision: revision,
+          bus_ids: {
+            type: "array",
+            items: { type: "string" },
+            minItems: 1,
+            maxItems: 10,
+            description: "Buses to read. Omit to rank all.",
+          },
+          time_s: {
+            type: "number",
+            minimum: 0,
+            description: "Simulated time, s.",
+          },
+          sort_by: {
+            type: "string",
+            enum: ["lowest_pu", "highest_pu", "outside_s"],
+            description:
+              "Worst first: lowest or highest voltage, or the time outside the limits over the whole run.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 10,
+            description: "Maximum rows. Defaults to 5.",
+          },
+        },
+        ["case_id"],
+      ),
+      execute: tracked(
+        "query_distribution_time",
+        "Query a distribution time run",
+        validateQueryDistributionTime,
+        (input, signal) => time.query(input, signal),
+      ),
+      annotations: annotations(true),
+    },
+  ];
+}
+
 export const WATER_TOOL_NAMES: readonly string[] = [
   "inspect_water_network",
   "query_water_network",

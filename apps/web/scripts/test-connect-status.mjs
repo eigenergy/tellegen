@@ -51,11 +51,21 @@ test('a browser with WebMCP off gets the flag address', () => {
 
 test('tools that are not registered are listed with a reason', () => {
 	assert.deepEqual(
-		unavailableTools(['simulate_dynamics', 'inspect_water_network', 'propose_capacity_plan']),
+		unavailableTools([
+			'simulate_dynamics',
+			'simulate_distribution_time',
+			'inspect_water_network',
+			'propose_capacity_plan'
+		]),
 		[]
 	);
 	assert.deepEqual(
 		unavailableTools(['inspect_case']).map((tool) => tool.name),
-		['simulate_dynamics', 'inspect_water_network', 'propose_capacity_plan']
+		[
+			'simulate_dynamics',
+			'simulate_distribution_time',
+			'inspect_water_network',
+			'propose_capacity_plan'
+		]
 	);
 });
