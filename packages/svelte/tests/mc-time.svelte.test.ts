@@ -81,6 +81,34 @@ describe('a time simulation of a case', () => {
 		expect(made[1].request).toMatchObject({ record: { voltages: ['lv'] } });
 	});
 
+	it('keeps the recorded bus while a run can go on', async () => {
+		const { time, owner, made } = simulation();
+		await time.choose(() => true);
+		time.everyBus = false;
+		expect(time.problem).toContain('Select the bus');
+		await time.run();
+		expect(time.completed).toBe(0);
+		owner.selectedBusId = 'lv';
+		time.steps = 1;
+		await time.run();
+		owner.selectedBusId = 'mv';
+		expect([time.resumes, time.problem]).toEqual([true, '']);
+		const before = made.length;
+		time.steps = null;
+		await time.run();
+		expect([time.finished, made.length]).toEqual([true, before]);
+		await time.run();
+		expect(made.at(-1)!.request).toMatchObject({ record: { voltages: ['mv'] } });
+	});
+
+	it('takes over from a dispatch calculation', async () => {
+		const { time, owner } = simulation();
+		const leave = vi.fn();
+		Object.assign(owner, { dispatch: { leave } });
+		await time.choose(() => true);
+		expect(leave).toHaveBeenCalledOnce();
+	});
+
 	it('judges the run by limits once they are entered, and colours the map by it', async () => {
 		const { time, owner } = simulation();
 		await time.choose(() => true);

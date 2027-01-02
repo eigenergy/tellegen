@@ -46,7 +46,7 @@
 		/** One shaded range, or several drawn in order. */
 		band?: TraceBand | TraceBand[] | null;
 		/** Dashed levels, in the caution colour unless set. */
-		refLines?: { value: number; label: string; color?: string }[];
+		refLines?: { value: number; label: string; color?: string; labelColor?: string }[];
 		unit: string;
 		/** The unit `time` is in, for the labels. */
 		timeUnit?: string;
@@ -262,7 +262,7 @@
 		tabindex="0"
 		aria-label={playhead === null
 			? ariaLabel
-			: `${ariaLabel}. Left and right arrows move the time; Enter pins the nearest series.`}
+			: `${ariaLabel}. Left and right arrows move the time${onpick ? '; Enter pins the nearest series' : ''}.`}
 		onpointermove={(e) => {
 			const p = local(e);
 			hoverX = p.x >= PAD_L && p.x <= PAD_L + plotW ? p.x : null;
@@ -288,7 +288,7 @@
 				return;
 			}
 			const key = nearest(p.x, p.y);
-			if (key) onpick?.(key);
+			if (key && onpick) onpick(key);
 			else onseek?.(tOf(p.x));
 		}}
 		onkeydown={(e) => {
@@ -328,7 +328,12 @@
 		<span class="unit">{unit}</span>
 		{#each refLines as r, i (i)}
 			{#if r.value >= yRange[0] && r.value <= yRange[1]}
-				<span class="ref" style:top="{yOf(r.value) - 12}px" style:right="{PAD_R + 2}px">
+				<span
+					class="ref"
+					style:top="{yOf(r.value) - 12}px"
+					style:right="{PAD_R + 2}px"
+					style:color={r.labelColor && `var(${r.labelColor})`}
+				>
 					{r.label}
 				</span>
 			{/if}

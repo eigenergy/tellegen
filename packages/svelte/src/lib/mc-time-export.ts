@@ -37,7 +37,10 @@ export async function timeSimulationCsv(run: Recorded): Promise<Blob> {
 	const columns = run.info.step_columns;
 	const values = new Map<McStepColumn, Float64Array>(columns.map((c) => [c, run.series(c)]));
 	const header = ['step', ...columns.map((c) => (c === 'retried' ? 'status' : c))];
-	const parts = [[...header, ...run.info.channels.map(channelName)].join(',') + '\n'];
+	// As blobs, the finished parts need not stay in the page's memory.
+	const parts: (string | Blob)[] = [
+		[...header, ...run.info.channels.map(channelName)].join(',') + '\n'
+	];
 	for (let from = 0; from < count; from += ROWS_AT_ONCE) {
 		let text = '';
 		for (let step = from; step < Math.min(count, from + ROWS_AT_ONCE); step++) {
@@ -52,7 +55,7 @@ export async function timeSimulationCsv(run: Recorded): Promise<Blob> {
 			for (const value of run.channelsAt(step)) text += `,${plainNumber(value)}`;
 			text += '\n';
 		}
-		parts.push(text);
+		parts.push(new Blob([text]));
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	}
 	return new Blob(parts, { type: 'text/csv' });

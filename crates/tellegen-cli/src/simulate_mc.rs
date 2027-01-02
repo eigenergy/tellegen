@@ -131,10 +131,8 @@ pub(crate) fn command(
         .map(|d| format!("{}: {}", d.code(), d.message()))
         .collect();
     let requests = args.record.requests(module.value())?;
-    let options = McSimulationOptions {
-        power_flow: super::mc_pf_options(super::json_overrides(args.options.as_deref())?)?,
-        ..Default::default()
-    };
+    let mut options = McSimulationOptions::default();
+    options.power_flow = super::mc_pf_options(super::json_overrides(args.options.as_deref())?)?;
     let mut run = McSimulationSession::from_module(&module, options)?;
     run.observe(&requests)?;
 

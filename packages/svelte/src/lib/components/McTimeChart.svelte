@@ -1,6 +1,7 @@
 <script lang="ts">
 	/** A time simulation over its whole length. The selected bus has one line
 	 * per phase, over the range of all buses. Without one, all buses show. */
+	import { tick } from 'svelte';
 	import { quantity } from '../format.js';
 	import { durationCurve, type PhaseTrace } from '../mc-time-voltages.js';
 	import { phaseCss } from '../multiconductor.js';
@@ -12,6 +13,7 @@
 	let { mc, height = 150 }: { mc: MulticonductorCase; height?: number } = $props();
 
 	const theme = uiTheme();
+	let select = $state.raw<HTMLSelectElement | null>(null);
 	const sim = $derived(mc.time);
 	const bus = $derived(sim.selected);
 	const hours = $derived(sim.times.map((t) => t / 3600));
@@ -33,9 +35,12 @@
 		const { low, high } = sim.limits ?? { low: -Infinity, high: Infinity };
 		return [
 			{ value: scale, label: '', color: '--text-tertiary' },
-			...[low, high]
-				.filter(Number.isFinite)
-				.map((v) => ({ value: v * scale, label: '', color: '--alarm' }))
+			...[low, high].filter(Number.isFinite).map((v) => ({
+				value: v * scale,
+				label: `Limit ${v} pu`,
+				color: '--alarm',
+				labelColor: '--text-danger'
+			}))
 		];
 	});
 	const limitsText = $derived.by(() => {
@@ -130,7 +135,7 @@
 {#snippet kind()}
 	<label>
 		Chart
-		<select bind:value={sim.chart}>
+		<select bind:this={select} bind:value={sim.chart}>
 			<option value="time">Over time</option>
 			<option value="duration">Duration curve</option>
 		</select>
@@ -173,7 +178,17 @@
 			<span class="tools">
 				{@render kind()}
 				{#if sim.feeder}
-					<button type="button" onclick={() => (mc.selectedBusId = null)}>Show all buses</button>
+					<button
+						type="button"
+						onclick={async () => {
+							mc.selectedBusId = null;
+							// The button is gone: go on from the control beside it.
+							await tick();
+							select?.focus();
+						}}
+					>
+						Show all buses
+					</button>
 				{/if}
 			</span>
 		</div>

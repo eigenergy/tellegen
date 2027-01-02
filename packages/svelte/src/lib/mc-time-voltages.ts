@@ -88,9 +88,10 @@ export class BusVoltages {
 	private readonly bands: FeederBands;
 	private size = 0;
 	private counted = { low: NaN, high: NaN, folded: 0, steps: new Map<string, number>() };
-	private matched: { to: BusVoltages; at: Int32Array } | null = null;
+	// Weak, so that a closed case's voltages do not stay in memory.
+	private matched: { to: WeakRef<BusVoltages>; at: Int32Array } | null = null;
 	private changed = {
-		to: null as BusVoltages | null,
+		to: null as WeakRef<BusVoltages> | null,
 		step: null as number | null,
 		folded: 0,
 		largest: null as LargestChange | null
@@ -274,7 +275,7 @@ export class BusVoltages {
 	/** For each place in a row of `levels`, the same phase's in the other run,
 	 * or -1. */
 	private match(to: BusVoltages): Int32Array {
-		if (this.matched?.to === to) return this.matched.at;
+		if (this.matched?.to.deref() === to) return this.matched.at;
 		const at = new Int32Array(this.size).fill(-1);
 		for (const [bus, [from]] of this.slots) {
 			const other = to.find(bus);
@@ -286,7 +287,7 @@ export class BusVoltages {
 				if (same >= 0) at[from + k] = slot[0] + same;
 			});
 		}
-		this.matched = { to, at };
+		this.matched = { to: new WeakRef(to), at };
 		return at;
 	}
 
@@ -308,8 +309,8 @@ export class BusVoltages {
 
 	/** The largest change at any step both have; null if they share no phase. */
 	largestChange({ voltages, step: fixed }: VoltageReference): LargestChange | null {
-		if (this.changed.to !== voltages || this.changed.step !== fixed)
-			this.changed = { to: voltages, step: fixed, folded: 0, largest: null };
+		if (this.changed.to?.deref() !== voltages || this.changed.step !== fixed)
+			this.changed = { to: new WeakRef(voltages), step: fixed, folded: 0, largest: null };
 		const changed = this.changed;
 		const end =
 			fixed === null ? Math.min(this.levels.length, voltages.levels.length) : this.levels.length;

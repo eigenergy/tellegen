@@ -342,6 +342,9 @@
 	const failureShown = $derived(!!failure && (runStatus || !failedRun));
 	/** What the status line under the options shows, if anything. */
 	const statusLine = $derived.by(() => {
+		// The time simulation reports its own run.
+		if (current instanceof MulticonductorCase && current.time.active)
+			return failureShown ? 'failure' : null;
 		if (solving) return runStatus ? 'solving' : null;
 		if (failureShown) return 'failure';
 		if (selected?.pending && !unavailable && !busy) return 'pending';

@@ -185,9 +185,12 @@ export class BrowserMcSimulation {
     options: McSimulationRunOptions = {},
   ): Promise<McSimulationProgress> {
     if (this.#running) throw new Error("the simulation is already running");
+    const { maxSteps } = options;
+    if (maxSteps !== undefined && !(Number.isInteger(maxSteps) && maxSteps >= 0))
+      throw new Error("maxSteps must be a whole number of steps");
     this.#running = true;
     this.#stop = false;
-    const end = this.#completed + (options.maxSteps ?? Infinity);
+    const end = this.#completed + (maxSteps ?? Infinity);
     try {
       for (;;) {
         if (this.#closed) throw this.#closed;
@@ -330,7 +333,11 @@ export async function createMcSimulation(
     if (signal?.aborted) throw abortError();
     return new BrowserMcSimulation(host, info, signal);
   } catch (error) {
-    host.cancel?.(new Error("the simulation was closed"));
+    // Without a worker the prepared simulation would stay in the shared engine.
+    if (!host.cancel?.(new Error("the simulation was closed")))
+      void host
+        .call({ op: "mc_simulation_free", simulation: HANDLE })
+        .catch(() => {});
     throw error;
   } finally {
     signal?.removeEventListener("abort", abort);
