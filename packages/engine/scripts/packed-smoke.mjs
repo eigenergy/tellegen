@@ -136,7 +136,16 @@ try {
     import "@tellegen/engine/synth";
     import type { BBox } from "@tellegen/engine/synth";
     import { parseApiResultSync } from "@tellegen/engine/validators";
+    import { createMcSimulation, type McSimulationProgress } from "@tellegen/engine/simulation";
 
+    export async function simulateDay(files: { path: string; bytes: Uint8Array }[]): Promise<McSimulationProgress> {
+      const simulation = await createMcSimulation(files, "Master.dss");
+      try {
+        return await simulation.run();
+      } finally {
+        simulation.free();
+      }
+    }
     export type Area = { mode: FormulationId; bounds: BBox };
     export async function checkDemand(moduleJson: string) {
       const study = await createStudy(moduleJson, "dcopf");

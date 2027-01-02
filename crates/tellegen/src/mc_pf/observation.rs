@@ -75,6 +75,7 @@ impl std::fmt::Display for McChannel {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct McRecording {
     /// Buses whose terminal voltages to record. `all` takes every bus.
     pub voltages: Vec<String>,
