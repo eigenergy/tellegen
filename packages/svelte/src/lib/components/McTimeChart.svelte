@@ -2,6 +2,7 @@
 	/** A time simulation over its whole length. The selected bus has one line
 	 * per phase, over the range of all buses. Without one, all buses show. */
 	import { quantity } from '../format.js';
+	import { durationCurve, type PhaseTrace } from '../mc-time-voltages.js';
 	import { phaseCss } from '../multiconductor.js';
 	import { durationLabel } from '../water.svelte.js';
 	import type { MulticonductorCase } from '../state.svelte.js';
@@ -43,20 +44,50 @@
 		if (low === null) return `above ${high} pu`;
 		return high === null ? `below ${low} pu` : `outside ${low} to ${high} pu`;
 	});
-	const median = $derived.by((): TraceSeries[] =>
-		feeder
-			? [{ key: 'median', label: 'Median', data: feeder.median, color: '--accent', width: 1.8 }]
-			: []
-	);
-	const phases = $derived(
-		(bus?.traces ?? []).map((t): TraceSeries => ({
-			key: t.terminal,
-			label: t.label,
-			data: t.volts,
-			color: phaseCss(t.terminal, theme.current),
-			width: 1.8
-		}))
-	);
+	const compared = $derived(sim.comparison);
+	const byDuration = $derived(sim.chart === 'duration');
+	const line = (key: string, data: ArrayLike<number>, color: string): TraceSeries => ({
+		key,
+		label: key,
+		data: byDuration ? durationCurve(data, hours.length) : data,
+		color,
+		width: 1.8
+	});
+	const other = (series: TraceSeries): TraceSeries => ({
+		...series,
+		key: `other ${series.key}`,
+		dashed: true,
+		width: 1.3,
+		alpha: 0.8
+	});
+	const all = $derived.by((): TraceSeries[] => {
+		if (!feeder) return [];
+		const theirs = compared?.step === null ? compared.sim.feeder : null;
+		return [
+			line('median', feeder.median, '--accent'),
+			...(theirs ? [other(line('median', theirs.median, '--accent'))] : []),
+			...(byDuration
+				? [line('highest', feeder.highest, '--ink'), line('lowest', feeder.lowest, '--ink')]
+				: [])
+		];
+	});
+	const phases = $derived.by((): TraceSeries[] => {
+		const lines = (traces: PhaseTrace[]) =>
+			traces.map((t) => line(t.terminal, t.volts, phaseCss(t.terminal, theme.current)));
+		return [...lines(bus?.traces ?? []), ...lines(sim.comparedTraces).map(other)];
+	});
+	/** How far a phase is from the comparison at the shown step, per unit. */
+	function change(trace: PhaseTrace): string {
+		if (!compared || !bus?.rated) return '';
+		const base = compared.step === null ? sim.comparedTraces : bus.traces;
+		const was = base.find((t) => t.terminal === trace.terminal)?.volts[
+			compared.step ?? sim.stepIndex
+		];
+		if (was === undefined) return '';
+		const by = (trace.volts[sim.stepIndex] - was) / bus.rated;
+		return ` (${by < 0 ? '−' : '+'}${Math.abs(by).toFixed(3)})`;
+	}
+	const share = $derived(hours.map((_, k) => (100 * (k + 1)) / hours.length));
 	const end = $derived(sim.duration / 3600);
 
 	function seek(t: number) {
@@ -67,19 +98,49 @@
 </script>
 
 {#snippet chart(series: TraceSeries[], unit: string, ariaLabel: string)}
-	<TraceChart
-		time={hours}
-		{series}
-		band={bands}
-		{refLines}
-		{unit}
-		timeUnit="h"
-		xRange={[0, end]}
-		playhead={hours[sim.stepIndex]}
-		{ariaLabel}
-		{height}
-		onseek={seek}
-	/>
+	{#if byDuration}
+		<TraceChart
+			time={share}
+			{series}
+			{refLines}
+			{unit}
+			timeUnit="%"
+			xRange={[0, 100]}
+			playhead={null}
+			ariaLabel="{ariaLabel}, as duration curves"
+			{height}
+		/>
+	{:else}
+		<TraceChart
+			time={hours}
+			{series}
+			band={bands}
+			{refLines}
+			{unit}
+			timeUnit="h"
+			xRange={[0, end]}
+			playhead={hours[sim.stepIndex]}
+			{ariaLabel}
+			{height}
+			onseek={seek}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet kind()}
+	<label>
+		Chart
+		<select bind:value={sim.chart}>
+			<option value="time">Over time</option>
+			<option value="duration">Duration curve</option>
+		</select>
+	</label>
+{/snippet}
+{#snippet reading()}
+	{#if byDuration}
+		<span class="dim">Share of the run at or above each voltage</span>
+	{/if}
+	{#if compared?.step === null}<span class="dim">Dashed lines: {compared.label}</span>{/if}
 {/snippet}
 
 {#if bus}
@@ -89,8 +150,12 @@
 			{#each bus.traces as t (t.terminal)}
 				<span class="value">
 					<i style:background={phaseCss(t.terminal, theme.current)}></i>{t.label}
-					<span class="mono">{quantity(t.volts[sim.stepIndex], 'V')}</span>
-					{#if bus.rated}<span class="dim">{pu(t.volts[sim.stepIndex] / bus.rated)} pu</span>{/if}
+					{#if !byDuration}
+						<span class="mono">{quantity(t.volts[sim.stepIndex], 'V')}</span>
+						{#if bus.rated}<span class="dim">
+								{pu(t.volts[sim.stepIndex] / bus.rated)} pu{change(t)}
+							</span>{/if}
+					{/if}
 				</span>
 			{/each}
 			{#if bus.range}
@@ -100,13 +165,17 @@
 						{limitsText}{/if}
 				</span>
 			{/if}
-			{#if feeder}<span class="dim">Shaded: all buses</span>{/if}
+			{@render reading()}
+			{#if feeder && !byDuration}<span class="dim">Shaded: all buses</span>{/if}
 			{#if bus.rated && bus.traces.length}
-				<span class="dim">Dashed: rated {quantity(bus.rated, 'V')}</span>
+				<span class="dim">Rated {quantity(bus.rated, 'V')}</span>
 			{/if}
-			{#if sim.feeder}
-				<button type="button" onclick={() => (mc.selectedBusId = null)}>Show all buses</button>
-			{/if}
+			<span class="tools">
+				{@render kind()}
+				{#if sim.feeder}
+					<button type="button" onclick={() => (mc.selectedBusId = null)}>Show all buses</button>
+				{/if}
+			</span>
 		</div>
 		{#if bus.traces.length}
 			{@render chart(phases, 'V', `Phase voltages at bus ${bus.bus}`)}
@@ -118,22 +187,30 @@
 	<div class="bus" data-testid="mc-time-overview">
 		<div class="head">
 			<strong>All buses</strong>
-			<span class="value">
-				Lowest <span class="mono">{pu(feeder.lowest[sim.stepIndex])}</span>
-			</span>
-			<span class="value">
-				<i style:background="var(--accent)"></i>Median
-				<span class="mono">{pu(feeder.median[sim.stepIndex])}</span>
-			</span>
-			<span class="value">
-				Highest <span class="mono">{pu(feeder.highest[sim.stepIndex])}</span> pu
-			</span>
-			<span class="dim">Shaded: lowest to highest phase voltage, darker for the middle 90%</span>
+			{#if byDuration}
+				<span class="dim">
+					Highest, <i style:background="var(--accent)"></i>median and lowest phase voltage
+				</span>
+			{:else}
+				<span class="value">
+					Lowest <span class="mono">{pu(feeder.lowest[sim.stepIndex])}</span>
+				</span>
+				<span class="value">
+					<i style:background="var(--accent)"></i>Median
+					<span class="mono">{pu(feeder.median[sim.stepIndex])}</span>
+				</span>
+				<span class="value">
+					Highest <span class="mono">{pu(feeder.highest[sim.stepIndex])}</span> pu
+				</span>
+				<span class="dim">Shaded: lowest to highest phase voltage, darker for the middle 90%</span>
+			{/if}
+			{@render reading()}
 			{#if sim.outside}
 				<span class="dim">{durationLabel(sim.outside.total)} {limitsText}</span>
 			{/if}
+			<span class="tools">{@render kind()}</span>
 		</div>
-		{@render chart(median, 'pu', 'Voltages of all buses')}
+		{@render chart(all, 'pu', 'Voltages of all buses')}
 	</div>
 {/if}
 
@@ -159,8 +236,27 @@
 		margin-right: 5px;
 		vertical-align: middle;
 	}
-	button {
+	.tools {
+		display: inline-flex;
+		gap: 16px;
+		align-items: baseline;
 		margin-left: auto;
+	}
+	label {
+		display: inline-flex;
+		gap: 6px;
+		align-items: baseline;
+		color: var(--text-secondary);
+	}
+	select {
+		padding: 2px 4px;
+		font: inherit;
+		color: var(--ink);
+		background: var(--panel-bg);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+	}
+	button {
 		padding: 0;
 		font: inherit;
 		color: var(--ink);
@@ -170,7 +266,8 @@
 		background: none;
 		border: 0;
 	}
-	button:focus-visible {
+	button:focus-visible,
+	select:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}

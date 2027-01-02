@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -12,14 +12,10 @@ const calculation = (page: Page) =>
 const panel = (page: Page) =>
 	page.locator('section[aria-label="Time simulation"]:not(.timeline)').filter({ visible: true });
 
-/** Open the feeder's main script and turn the experimental features on. */
-async function open(page: Page, files = timeFeeder(), zip = false) {
-	await page.context().route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
-	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
-	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
-	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+/** Import the files as a case, from a folder or a ZIP. */
+async function importFeeder(page: Page, files: Record<string, string>, zip = false) {
 	const input = page.locator('input[type=file][multiple]');
+	const top = Object.keys(files)[0].split('/')[0];
 	const folder = await mkdtemp(join(tmpdir(), 'feeder-'));
 	try {
 		if (zip)
@@ -34,10 +30,10 @@ async function open(page: Page, files = timeFeeder(), zip = false) {
 				await writeFile(join(folder, path), text);
 			}
 			await input.evaluate((node: HTMLInputElement) => (node.webkitdirectory = true));
-			await input.setInputFiles(join(folder, 'feeder'));
+			await input.setInputFiles(join(folder, top));
 		}
 		const dialog = page.getByRole('dialog', { name: 'Choose cases from collection' });
-		await dialog.getByRole('checkbox', { name: /feeder\/Master\.dss$/ }).check();
+		await dialog.getByRole('checkbox', { name: `${top}/Master.dss` }).check();
 		await dialog.getByRole('button', { name: 'Import selected cases' }).click();
 		await expect(dialog.getByRole('status')).toHaveText('Done', { timeout: 30_000 });
 		await expect(dialog.locator('[data-outcome="view-only"]')).toContainText('time study');
@@ -45,6 +41,16 @@ async function open(page: Page, files = timeFeeder(), zip = false) {
 	} finally {
 		await rm(folder, { recursive: true });
 	}
+}
+
+/** Open the feeder's main script and turn the experimental features on. */
+async function open(page: Page, files = timeFeeder(), zip = false) {
+	await page.context().route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
+	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.goto('/');
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	await importFeeder(page, files, zip);
 	await expect(
 		page.getByRole('button', { name: 'Power flow settings', exact: true })
 	).toBeVisible();
@@ -145,6 +151,62 @@ test('the whole run shows as bands, extremes and time outside limits', async ({ 
 
 	await panel(page).getByLabel('Lower').fill('1.2');
 	await expect(panel(page).getByRole('alert')).toContainText('below the upper limit');
+});
+
+test('a run exports as CSV and compares with another case and another time', async ({ page }) => {
+	await open(page);
+	const ran = async () => {
+		await panel(page).getByRole('button', { name: 'Run simulation' }).click();
+		await expect(panel(page).getByRole('button', { name: 'Run again' })).toBeVisible({
+			timeout: 30_000
+		});
+	};
+	await ran();
+	const download = page.waitForEvent('download');
+	await panel(page).getByRole('button', { name: 'Export CSV' }).click();
+	const file = await download;
+	expect(file.suggestedFilename()).toMatch(/Master-steps\.csv$/);
+	const lines = (await readFile(await file.path(), 'utf8')).trimEnd().split('\n');
+	expect(lines).toHaveLength(289);
+	expect(lines[0]).toMatch(/^step,time_s,status,damping,.*,voltage_v\[sourcebus\.1\],/);
+	expect(lines[1]).toMatch(/^0,300,converged,1,/);
+	expect(lines.every((line) => line.split(',').length === lines[0].split(',').length)).toBe(true);
+
+	const compare = panel(page).getByLabel('Compare with');
+	const scale = page.getByTestId('mc-time-scale');
+	await page.getByRole('button', { name: 'Go to highest' }).click();
+	await compare.selectOption('time');
+	await expect(scale).toContainText('pu from Day 1 13:00');
+	await compare.selectOption('');
+
+	// The same feeder without its solar.
+	const without = Object.fromEntries(
+		Object.entries(timeFeeder()).map(([path, text]) => [
+			path.replace('feeder/', 'no-solar/'),
+			text
+				.split('\n')
+				.filter((line) => !line.includes('load.roof'))
+				.join('\n')
+		])
+	);
+	await importFeeder(page, without);
+	await calculation(page).selectOption('mc_time');
+	await ran();
+	await compare.selectOption({ label: 'Folder/files / feeder/Master.dss' });
+	await expect(scale).toContainText('pu from Folder/files / feeder/Master.dss');
+	const comparison = panel(page).getByLabel('Comparison');
+	await expect(comparison.getByRole('row', { name: /^Energy supplied/ })).toContainText(
+		'147.9 kWh'
+	);
+	await comparison.getByRole('button', { name: /^−0\.\d+ pu at s\dn8, Day 1 1/ }).click();
+	const chart = page.getByTestId('mc-time-chart').filter({ visible: true });
+	await expect(chart).toContainText(/pu \(−0\.0\d\d\)/);
+	await expect(chart).toContainText('Dashed lines');
+
+	await chart.getByLabel('Chart').selectOption('duration');
+	await expect(chart.getByRole('img', { name: /as duration curves$/ })).toBeVisible();
+	await chart.getByRole('button', { name: 'Show all buses' }).click();
+	await expect(page.getByTestId('mc-time-overview')).toContainText('Share of the run');
 });
 
 test('a script that cannot run names the reason', async ({ page }) => {

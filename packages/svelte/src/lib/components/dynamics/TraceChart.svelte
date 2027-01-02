@@ -7,6 +7,7 @@
 		color: string;
 		width?: number;
 		alpha?: number;
+		dashed?: boolean;
 	}
 	export interface TraceBand {
 		lo: ArrayLike<number>;
@@ -50,7 +51,8 @@
 		/** The unit `time` is in, for the labels. */
 		timeUnit?: string;
 		xRange: [number, number];
-		playhead: number;
+		/** The shown time; null hides it. */
+		playhead: number | null;
 		highlight?: string | null;
 		ariaLabel: string;
 		height?: number;
@@ -179,6 +181,7 @@
 			g.globalAlpha = dim ? Math.min(0.25, s.alpha ?? 1) : (s.alpha ?? 1);
 			g.lineWidth = s.key === highlight ? (s.width ?? 1.5) + 1.5 : (s.width ?? 1.5);
 			g.lineJoin = 'round';
+			g.setLineDash(s.dashed ? [5, 4] : []);
 			g.beginPath();
 			let pen = false;
 			for (const i of idx) {
@@ -194,6 +197,7 @@
 			}
 			g.stroke();
 		}
+		g.setLineDash([]);
 		g.globalAlpha = 1;
 		g.restore();
 	});
@@ -236,7 +240,9 @@
 		return { x: e.clientX - r.left, y: e.clientY - r.top };
 	};
 
-	const playheadX = $derived(xOf(Math.min(Math.max(playhead, xRange[0]), xRange[1])));
+	const playheadX = $derived(
+		playhead === null ? null : xOf(Math.min(Math.max(playhead, xRange[0]), xRange[1]))
+	);
 	const cursorT = $derived(hoverX === null ? null : tOf(hoverX));
 	const step = $derived(time.length > 1 ? time[1] - time[0] : 0.01);
 </script>
@@ -254,7 +260,9 @@
 		style:width="{width}px"
 		style:height="{height}px"
 		tabindex="0"
-		aria-label="{ariaLabel}. Left and right arrows move the time; Enter pins the nearest series."
+		aria-label={playhead === null
+			? ariaLabel
+			: `${ariaLabel}. Left and right arrows move the time; Enter pins the nearest series.`}
 		onpointermove={(e) => {
 			const p = local(e);
 			hoverX = p.x >= PAD_L && p.x <= PAD_L + plotW ? p.x : null;
@@ -284,6 +292,7 @@
 			else onseek?.(tOf(p.x));
 		}}
 		onkeydown={(e) => {
+			if (playhead === null) return;
 			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 				e.preventDefault();
 				const d = (e.shiftKey ? Math.max(0.1, step) : step) * (e.key === 'ArrowLeft' ? -1 : 1);
@@ -324,12 +333,14 @@
 				</span>
 			{/if}
 		{/each}
-		<div
-			class="playhead"
-			style:transform="translateX({playheadX}px)"
-			style:top="{PAD_T}px"
-			style:height="{plotH}px"
-		></div>
+		{#if playheadX !== null}
+			<div
+				class="playhead"
+				style:transform="translateX({playheadX}px)"
+				style:top="{PAD_T}px"
+				style:height="{plotH}px"
+			></div>
+		{/if}
 		{#if hoverX !== null && cursorT !== null}
 			<div
 				class="cross"

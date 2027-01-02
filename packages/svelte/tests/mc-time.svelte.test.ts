@@ -113,6 +113,35 @@ describe('a time simulation of a case', () => {
 		expect(time.stale).toBe(false);
 	});
 
+	it('compares with another run and with one of its own times', async () => {
+		const [{ time, owner }, { time: other }] = [simulation(), simulation()];
+		await time.choose(() => true);
+		await time.run();
+		expect(time.comparison).toBeNull();
+		time.compare({ sim: other, label: 'B', step: null });
+		// The other case has no results yet.
+		expect([time.comparison, time.view]).toEqual([null, 'step']);
+		await other.choose(() => true);
+		await other.run();
+		expect(time.sameSteps(other)).toBe(true);
+		expect(time.view).toBe('change');
+		expect(time.comparison!.largest!.by).toBe(0);
+		owner.selectedBusId = 'lv';
+		expect(time.comparedTraces[0].volts).toHaveLength(3);
+		other.close();
+		expect([time.comparison, time.comparedTraces]).toEqual([null, []]);
+
+		time.compare({ sim: time, label: 'Day 1 01:00', step: 0 });
+		expect(time.comparison!.largest).toMatchObject({ bus: 'lv', step: 1 });
+		time.seek(1);
+		expect(time.colors!.get('lv')).not.toEqual(time.colors!.get('mv'));
+		owner.selectedBusId = null;
+		time.showLargestChange();
+		expect([owner.selectedBusId, time.stepIndex]).toEqual(['lv', 1]);
+		time.compare(null);
+		expect([time.comparison, time.view]).toEqual([null, 'step']);
+	});
+
 	it('hides with the experimental switch, and keeps the steps of a stopped run', async () => {
 		const { time, made } = simulation();
 		let on = $state(true);

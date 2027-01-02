@@ -217,6 +217,26 @@ how long any bus was outside them, and which bus was outside for longest. **Next
 outside limits** moves to the next time voltages leave the limits. A step counts
 in full if any phase of a bus is outside. Changing limits does not need a new run.
 
+Set **Chart** to **Duration curve** to sort the voltages of the run from high to
+low. A point shows the share of the run with at least that voltage, so where a
+curve crosses a limit tells how much of the run is beyond it.
+
+**Compare with** sets the run against another one or against one of its own times:
+
+- To compare two runs, open the other script as its own case and run it too, for
+  example a copy of the folder without solar. Both need the same time steps. The
+  panel lists the results of both side by side, and dashed lines show the other
+  run in the chart. Buses are matched by name.
+- To compare two times, go to the first one and choose **The shown time**. Then
+  move to any other time.
+
+**Bus colours** then shows the change at the shown time, per unit of the rated
+voltage, and a link goes to the largest change of the run.
+
+**Export CSV** saves the completed steps with the columns and number format of the
+[command line](#simulate-an-opendss-time-run-from-the-command-line), including
+the recorded voltages. The two can differ in the last digits.
+
 A simulation reads the original files. It does not include load edits made in
 the app, and it is not saved in a Study. Recording every bus of a large network
 for a year can exceed the memory limit. Record only the selected bus in that

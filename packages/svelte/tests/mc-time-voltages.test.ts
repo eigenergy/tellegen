@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DistGraph } from '@tellegen/engine';
-import { BusVoltages } from '../src/lib/mc-time-voltages.js';
+import { BusVoltages, durationCurve } from '../src/lib/mc-time-voltages.js';
 import { buildDiagramView } from '../src/lib/multiconductor.js';
 import { bus, graph, info, line, LV, MV, rows } from './mc-time-fixture.js';
 
@@ -49,6 +49,40 @@ describe('bus voltages over time', () => {
 		expect(voltages.furthestOutside(1, limits)).toBe('lv');
 		expect(voltages.furthestOutside(0, limits)).toBeNull();
 		expect([...voltages.outside({ low: 0.5, high: 1.005 })]).toEqual([['mv', 1]]);
+	});
+
+	it('measures changes from another run or one step, by phase', () => {
+		const run = (values: Float64Array[]) => {
+			const voltages = new BusVoltages({ info, channelsAt: (k) => values[k] } as never, graph);
+			voltages.extend(3);
+			return voltages;
+		};
+		const dip = (LV * 0.9 + 10) / LV;
+		const voltages = run(rows);
+		const flat = run([rows[0], rows[0], rows[0]]);
+		expect(voltages.change(1, { voltages: flat, step: null }).get('lv')).toBeCloseTo(dip - 1);
+		const largest = voltages.largestChange({ voltages: flat, step: null })!;
+		expect(largest).toMatchObject({ bus: 'lv', step: 1 });
+		const own = { voltages, step: 1 };
+		expect(voltages.change(1, own).get('mv')).toBe(0);
+		expect(voltages.change(2, own).get('mv')).toBeCloseTo(-0.01);
+		expect(voltages.largestChange(own)).toMatchObject({ bus: 'lv', step: 0 });
+		expect(voltages.find('LV')).toBe('lv');
+
+		const elsewhere = new BusVoltages(
+			{ info, channelsAt: () => rows[0] } as never,
+			{
+				buses: [bus('far', ['1'], 400)],
+				edges: []
+			} as unknown as DistGraph
+		);
+		elsewhere.extend(3);
+		expect(voltages.largestChange({ voltages: elsewhere, step: null })).toBeNull();
+	});
+
+	it('sorts a run into a duration curve, and stretches a shorter one', () => {
+		expect([...durationCurve([1, 3, 2])]).toEqual([3, 2, 1]);
+		expect([...durationCurve([1, 2], 4)]).toEqual([2, 2, 1, 1]);
 	});
 
 	it('finds the phase outside the limits, not the one furthest from rated', () => {

@@ -40,6 +40,20 @@ export interface VoltageLimits {
 	high: number;
 }
 
+/** What to measure a change from: the same step of another run, or one fixed
+ * step of any run. */
+export interface VoltageReference {
+	voltages: BusVoltages;
+	step: number | null;
+}
+
+/** The phase voltage that differs most from its reference, per unit. */
+export interface LargestChange {
+	bus: string;
+	step: number;
+	by: number;
+}
+
 const RADIANS = Math.PI / 180;
 
 function phaseVolts(row: Float64Array, p: Phase): number {
@@ -51,6 +65,16 @@ function phaseVolts(row: Float64Array, p: Phase): number {
 }
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
+
+/** Values from high to low, as the share of a run at or above each level.
+ * `points` may differ from the number of values, to draw two runs alike. */
+export function durationCurve(values: ArrayLike<number>, points = values.length): Float64Array {
+	const sorted = Float64Array.from(values).sort().reverse();
+	return Float64Array.from(
+		{ length: points },
+		(_, k) => sorted[Math.floor(((k + 0.5) * sorted.length) / points)]
+	);
+}
 
 export class BusVoltages {
 	private readonly phases = new Map<string, Phase[]>();
@@ -64,6 +88,13 @@ export class BusVoltages {
 	private readonly bands: FeederBands;
 	private size = 0;
 	private counted = { low: NaN, high: NaN, folded: 0, steps: new Map<string, number>() };
+	private matched: { to: BusVoltages; at: Int32Array } | null = null;
+	private changed = {
+		to: null as BusVoltages | null,
+		step: null as number | null,
+		folded: 0,
+		largest: null as LargestChange | null
+	};
 	/** The largest distance from the rated voltage over the steps so far, per unit. */
 	spread = 0;
 
@@ -231,6 +262,63 @@ export class BusVoltages {
 				if (by > excess) [worst, excess] = [bus, by];
 			}
 		return worst;
+	}
+
+	/** For each place in a row of `levels`, the same phase's in the other run,
+	 * or -1. */
+	private match(to: BusVoltages): Int32Array {
+		if (this.matched?.to === to) return this.matched.at;
+		const at = new Int32Array(this.size).fill(-1);
+		for (const [bus, [from]] of this.slots) {
+			const other = to.find(bus);
+			const slot = other === null ? undefined : to.slots.get(other);
+			if (!slot) continue;
+			const theirs = to.phases.get(other!)!;
+			this.phases.get(bus)!.forEach((phase, k) => {
+				const same = theirs.findIndex((p) => p.terminal === phase.terminal);
+				if (same >= 0) at[from + k] = slot[0] + same;
+			});
+		}
+		this.matched = { to, at };
+		return at;
+	}
+
+	/** Per bus, the largest change of a phase voltage at a step. */
+	change(step: number, { voltages, step: fixed }: VoltageReference): Map<string, number> {
+		const out = new Map<string, number>();
+		const level = this.levels[step];
+		const base = voltages.levels[fixed ?? step];
+		if (!level || !base) return out;
+		const at = this.match(voltages);
+		for (const [bus, [from, to]] of this.slots)
+			for (let k = from; k < to; k++) {
+				if (at[k] < 0) continue;
+				const by = level[k] - base[at[k]];
+				if (Math.abs(by) >= Math.abs(out.get(bus) ?? 0)) out.set(bus, by);
+			}
+		return out;
+	}
+
+	/** The largest change at any step both have; null if they share no phase. */
+	largestChange({ voltages, step: fixed }: VoltageReference): LargestChange | null {
+		if (this.changed.to !== voltages || this.changed.step !== fixed)
+			this.changed = { to: voltages, step: fixed, folded: 0, largest: null };
+		const changed = this.changed;
+		const end =
+			fixed === null ? Math.min(this.levels.length, voltages.levels.length) : this.levels.length;
+		for (; changed.folded < end; changed.folded++)
+			for (const [bus, by] of this.change(changed.folded, { voltages, step: fixed }))
+				if (!changed.largest || Math.abs(by) > Math.abs(changed.largest.by))
+					changed.largest = { bus, step: changed.folded, by };
+		return changed.largest;
+	}
+
+	/** This run's spelling of a bus name, or null if it has no such bus. */
+	find(bus: string): string | null {
+		if (this.phases.has(bus)) return bus;
+		const name = bus.toLowerCase();
+		for (const id of this.phases.keys()) if (id.toLowerCase() === name) return id;
+		return null;
 	}
 
 	ratedVolts(bus: string): number | null {

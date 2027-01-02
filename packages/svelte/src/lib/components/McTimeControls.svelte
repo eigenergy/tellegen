@@ -4,7 +4,9 @@
 	import { getActionHandler, getAppState } from '../context.svelte.js';
 	import type { MulticonductorCase } from '../state.svelte.js';
 	import { durationLabel, elapsedLabel } from '../water.svelte.js';
+	import { download, kiloUnits } from '../format.js';
 	import McTimeChart from './McTimeChart.svelte';
+	import McTimeCompare from './McTimeCompare.svelte';
 
 	let {
 		mc,
@@ -20,11 +22,12 @@
 		{ label: 'Lowest load voltage', at: totals?.lowest_load_voltage },
 		{ label: 'Highest load voltage', at: totals?.highest_load_voltage }
 	]);
-	/** Watts or watt-hours in the thousands that read well. */
-	const kilo = (value: number, unit: 'W' | 'Wh') =>
-		Math.abs(value) >= 1e6
-			? `${(value / 1e6).toPrecision(4)} M${unit}`
-			: `${(value / 1e3).toPrecision(4)} k${unit}`;
+	async function exportCsv() {
+		onAction?.('export');
+		const csv = await sim.csv();
+		const name = mc.label.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'case';
+		if (csv) download(csv, `${name}-steps.csv`);
+	}
 	const share = $derived(
 		totals && totals.source_energy_wh.re > 0
 			? ` (${((100 * totals.loss_energy_wh.re) / totals.source_energy_wh.re).toFixed(1)}% of supply)`
@@ -145,18 +148,18 @@
 					<dt>Peak supply</dt>
 					<dd>
 						<button class="plain" type="button" onclick={() => sim.seek(peak.step_index)}>
-							{kilo(peak.p_w, 'W')}, {elapsedLabel(peak.sample_time_s)}
+							{kiloUnits(peak.p_w, 'W')}, {elapsedLabel(peak.sample_time_s)}
 						</button>
 					</dd>
 				</div>
 			{/if}
 			<div>
 				<dt>Energy supplied</dt>
-				<dd>{kilo(totals.source_energy_wh.re, 'Wh')}</dd>
+				<dd>{kiloUnits(totals.source_energy_wh.re, 'Wh')}</dd>
 			</div>
 			<div>
 				<dt>Feeder losses</dt>
-				<dd>{kilo(totals.loss_energy_wh.re, 'Wh')}{share}</dd>
+				<dd>{kiloUnits(totals.loss_energy_wh.re, 'Wh')}{share}</dd>
 			</div>
 			{#if sim.outside}
 				{@const outside = sim.outside}
@@ -189,6 +192,16 @@
 				</div>
 			{/if}
 		</dl>
+		<div class="actions">
+			<button
+				type="button"
+				disabled={sim.phase !== 'idle' || sim.exporting}
+				onclick={() => void exportCsv()}
+			>
+				{sim.exporting ? 'Exporting…' : 'Export CSV'}
+			</button>
+		</div>
+		<McTimeCompare {mc} />
 		{#if app.compactLayout}<McTimeChart {mc} />{/if}
 		{#if mc.selectedBusId === null}
 			<p>Select a bus to see its voltages over time.</p>

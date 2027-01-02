@@ -6,7 +6,7 @@
 	import type { McTimeView } from '../controller/mc-time.svelte.js';
 	import { durationLabel, elapsedLabel } from '../water.svelte.js';
 	import McTimeChart from './McTimeChart.svelte';
-	import TimelineDock from './TimelineDock.svelte';
+	import TimelineDock, { type TimelineMark } from './TimelineDock.svelte';
 
 	let {
 		dockHeight = $bindable(0),
@@ -84,6 +84,18 @@
 	}
 
 	const pu = (value: number) => value.toFixed(3);
+	const marks = $derived.by(() => {
+		if (!sim) return [];
+		const out: TimelineMark[] = [];
+		const mark = (key: string, seconds: number, label: string) =>
+			out.push({ key, at: (100 * seconds) / sim.duration, kind: key, label });
+		if (sim.failure)
+			mark('failed', sim.failure.sample_time_s, `Step ${sim.failure.step_index + 1} did not solve`);
+		const compared = sim.comparison;
+		if (compared && compared.step !== null)
+			mark('compared', sim.times[compared.step], `Compared with ${compared.label}`);
+		return out;
+	});
 </script>
 
 {#if mc && sim?.info && count}
@@ -106,16 +118,7 @@
 			: ''}"
 		disabled={count < 2}
 		reached={(100 * count) / total}
-		marks={sim.failure
-			? [
-					{
-						key: 'failed',
-						at: (100 * sim.failure.sample_time_s) / sim.duration,
-						kind: 'failed',
-						label: `Step ${sim.failure.step_index + 1} did not solve`
-					}
-				]
-			: []}
+		{marks}
 		endLabel={durationLabel(sim.duration)}
 		onscrubkey={onkey}
 		onscrub={(t) => {
@@ -140,6 +143,7 @@
 						<option value="lowest">Lowest in the run</option>
 						<option value="highest">Highest in the run</option>
 						<option value="outside" disabled={!sim.limits}>Time outside limits</option>
+						<option value="change" disabled={!sim.comparison}>Change from comparison</option>
 					</select>
 				</label>
 				<span class="key" data-testid="mc-time-scale">
@@ -150,6 +154,11 @@
 						{:else}
 							No bus is outside the limits
 						{/if}
+					{:else if sim.view === 'change'}
+						{@const most = sim.comparison!.spread.toFixed(3)}
+						<span class="mono">−{most}</span>
+						<i style:background={sensGradient}></i>
+						<span class="mono">+{most}</span> pu from {sim.comparison!.label}
 					{:else}
 						<span class="mono">{pu(1 - sim.spread)}</span>
 						<i style:background={sensGradient}></i>
