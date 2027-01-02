@@ -64,7 +64,11 @@ fn parse_dist_bytes(
     let source = powerio::Source::from_memory("<case>", bytes.to_vec())
         .map_err(|e| e.to_string())?
         .with_format(format.clone());
-    let module = powerio::parse(source).map_err(|e| e.to_string())?;
+    let module = match powerio::parse(source.clone()) {
+        Ok(module) => module,
+        Err(error) if format.as_str() == "dss" => time_study(source, &error.to_string())?,
+        Err(error) => return Err(error.to_string()),
+    };
     let module = if let Some(reason) = raw_study_error {
         module
             .with_diagnostic(powerio::Diagnostic::new(
@@ -85,6 +89,40 @@ fn parse_dist_bytes(
     };
     let payload = ingest_dist_value(network, module.diagnostics())?;
     Ok((payload, module))
+}
+
+/// Marks a network read from a time study. The code's ending keeps every power
+/// flow from taking it, also after it was saved.
+const TIME_STUDY: &str = "PARTNER.TELLEGEN.TIME_STUDY_UNSUPPORTED";
+
+/// The network of an OpenDSS script that the snapshot reader refused with
+/// `refusal`, if the script is a time study. Its loads are at their stated
+/// power, before any profile, so it opens for viewing and time simulation and
+/// not for a power flow.
+pub(crate) fn time_study(
+    source: powerio::Source,
+    refusal: &str,
+) -> Result<PioModule<PioValue>, String> {
+    // Whether its controls may be left out is for the simulation to ask.
+    let options = powerio::DssSimulationImportOptions::default().with_controls_off_override(true);
+    let study = powerio::import_dss_sequential_simulation_with_options(source, &options)
+        .map_err(|error| format!("{refusal}. It does not open as a time study either: {error}"))?;
+    let mut module = PioModule::new(PioValue::MulticonductorNetwork(
+        study.value().network().clone(),
+    ));
+    for diagnostic in study.diagnostics() {
+        module = module
+            .with_diagnostic(diagnostic.clone())
+            .map_err(|e| e.to_string())?;
+    }
+    module
+        .with_diagnostic(powerio::Diagnostic::new(
+            powerio::DiagnosticCode::new(TIME_STUDY)
+                .map_err(|e| e.to_string())?,
+            powerio::DiagnosticSeverity::Warning,
+            "This script is a time study. Choose Time simulation, an experimental feature, to run it.",
+        ))
+        .map_err(|e| e.to_string())
 }
 
 /// Parse `text` as a `.pio.json` stored module and, when it holds a
@@ -194,6 +232,8 @@ fn set_mc_study_capability(
         payload["mc_fixed_controls_available"] =
             (reason.is_some() && tellegen::prepare_mc_fixed_controls(module).is_ok()).into();
     }
+    let study = module.diagnostics().iter().find(|d| d.code() == TIME_STUDY);
+    let reason = study.map(|d| d.message().to_owned()).or(reason);
     payload["mc_pf_supported"] = reason.is_none().into();
     payload["mc_pf_reason"] = serde_json::to_value(&reason).map_err(|e| e.to_string())?;
     payload["mc_pf_unavailable_reason"] = payload["mc_pf_reason"].clone();
