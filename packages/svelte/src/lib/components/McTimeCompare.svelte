@@ -20,6 +20,7 @@
 	);
 	const shown = $derived(elapsedLabel(sim.times[sim.stepIndex] ?? 0));
 
+	let select = $state.raw<HTMLSelectElement | null>(null);
 	function pin() {
 		sim.compare({ sim, label: shown, step: sim.stepIndex });
 	}
@@ -55,7 +56,7 @@
 <section aria-label="Comparison">
 	<label>
 		Compare with
-		<select value={choice} onchange={(e) => choose(e.currentTarget.value)}>
+		<select bind:this={select} value={choice} onchange={(e) => choose(e.currentTarget.value)}>
 			<option value="">Nothing</option>
 			<option value="time">{fixed !== null ? reference!.label : `The shown time, ${shown}`}</option>
 			{#each others as other (other.id)}
@@ -67,7 +68,16 @@
 		</select>
 	</label>
 	{#if fixed !== null && reference!.label !== shown}
-		<button class="plain" type="button" onclick={pin}>Compare with {shown} instead</button>
+		<button
+			class="plain"
+			type="button"
+			onclick={() => {
+				pin();
+				select?.focus();
+			}}
+		>
+			Compare with {shown} instead
+		</button>
 	{/if}
 	{#if comparison}
 		{#if comparison.largest}

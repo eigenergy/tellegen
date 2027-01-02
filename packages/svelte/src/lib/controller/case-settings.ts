@@ -233,6 +233,8 @@ export class CaseSettingsActions {
 			}
 			if (!retry) await this.updateSettings(c, calculation, patch, expectedRevision, reset);
 			check();
+			// A time simulation uses these options too, and runs on its own.
+			if (c instanceof MulticonductorCase && c.time.active) return;
 			await this.runSettings(c, undefined, retry);
 		} finally {
 			if (c.settings.request === request) c.settings.request = null;

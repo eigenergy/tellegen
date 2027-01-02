@@ -239,8 +239,9 @@ the recorded voltages. The two can differ in the last digits.
 
 A simulation reads the original files. It does not include load edits made in
 the app, and it is not saved in a Study. Recording every bus of a large network
-for a year can exceed the memory limit. Record only the selected bus in that
-case.
+for a year can exceed the memory limit. In that case select a bus and record
+only that one. A run keeps its bus until it finishes; the next run records the
+bus selected then.
 
 ## Simulate an OpenDSS time run from the command line
 

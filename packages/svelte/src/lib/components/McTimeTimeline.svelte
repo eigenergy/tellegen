@@ -36,13 +36,21 @@
 		if (!sim || count < 2) return;
 		if (sim.stepIndex >= count - 1 && !running) sim.seek(0);
 		playing = true;
-		let at = sim.stepIndex;
+		// Stop showing each new step of a run, and note the shown one.
+		sim.seek(sim.stepIndex);
+		let shown = sim.stepIndex;
+		let at = shown;
 		let last = performance.now();
 		const tick = (now: number) => {
 			if (!playing || !sim) return;
+			// The chart or the panel moved the time.
+			if (sim.stepIndex !== shown) return pause();
 			at = Math.min(at + ((now - last) / 1000) * speed, count - 1);
 			last = now;
-			if (Math.floor(at) !== sim.stepIndex) sim.seek(Math.floor(at));
+			if (Math.floor(at) !== shown) {
+				sim.seek(Math.floor(at));
+				shown = sim.stepIndex;
+			}
 			if (at >= count - 1 && !running) playing = false;
 			else frame = requestAnimationFrame(tick);
 		};
@@ -98,6 +106,8 @@
 	});
 </script>
 
+<svelte:document onvisibilitychange={() => document.hidden && pause()} />
+
 {#if mc && sim?.info && count}
 	<TimelineDock
 		id="mc-time"
@@ -111,7 +121,7 @@
 		speeds={SPEEDS}
 		onspeed={(value) => (speed = value)}
 		max={sim.duration}
-		step={1}
+		step={Math.min(1, sim.info.step_s)}
 		value={time}
 		valueText="{elapsedLabel(time)}, step {sim.stepIndex + 1} of {total}{running
 			? ', still simulating'

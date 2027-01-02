@@ -220,3 +220,50 @@ test('a script that cannot run names the reason', async ({ page }) => {
 	await open(page, files);
 	await expect(panel(page).getByRole('alert')).toContainText(/control/i, { timeout: 30_000 });
 });
+
+test('the chart and the panel move the time during playback', async ({ page }) => {
+	await open(page);
+	await panel(page).getByRole('button', { name: 'Run simulation' }).click();
+	const again = panel(page).getByRole('button', { name: 'Run again' });
+	await expect(again).toBeVisible({ timeout: 30_000 });
+	await expect(again).toBeFocused();
+	const slider = page.getByRole('slider', { name: 'Simulation time' });
+	await slider.focus();
+	await page.keyboard.press('Home');
+	const shown = () => slider.getAttribute('aria-valuetext');
+
+	// Halfway along the chart, close to the median line or not.
+	const chart = page.getByTestId('mc-time-overview').locator('canvas');
+	const box = (await chart.boundingBox())!;
+	for (const y of [0.3, 0.5, 0.7]) {
+		await slider.focus();
+		await page.keyboard.press('Home');
+		await chart.click({ position: { x: 44 + (box.width - 52) / 2, y: box.height * y } });
+		expect(await shown()).toMatch(/step 14\d of 288/);
+	}
+
+	await slider.focus();
+	await page.keyboard.press('Home');
+	await page.keyboard.press(' ');
+	await expect.poll(shown).not.toContain('step 1 of');
+	await panel(page).getByLabel('Simulation results').getByRole('button', { name: /kW/ }).click();
+	const peak = await shown();
+	await page.waitForTimeout(400);
+	expect(await shown()).toBe(peak);
+});
+
+test('a power flow setting applies to the simulation without a power flow', async ({ page }) => {
+	await open(page);
+	const run = panel(page).getByRole('button', { name: 'Run simulation' });
+	await run.click();
+	await expect(panel(page).getByRole('button', { name: 'Run again' })).toBeVisible({
+		timeout: 30_000
+	});
+	await panel(page).getByText('Simulation settings').click();
+	await panel(page).getByRole('button', { name: 'Power flow settings' }).click();
+	const iterations = page.getByLabel('Max iterations').filter({ visible: true });
+	await iterations.fill('77');
+	await iterations.press('Enter');
+	await expect(panel(page)).toContainText('The settings changed');
+	await expect(page.getByText(/failed|Unavailable for this case/)).toHaveCount(0);
+});

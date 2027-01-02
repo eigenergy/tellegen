@@ -60,6 +60,9 @@ export class McTimeSimulation {
 	private follow = true;
 	/** Record every bus, or only the selected one. */
 	everyBus = $state(true);
+	/** The selected bus when the script was read. A run keeps it, so that
+	 * another selection does not end a run that can go on. */
+	private recordedBus = $state<string | null>(null);
 	controlsOff = $state(false);
 	/** How many steps the next run solves; all that remain if empty. */
 	steps = $state<number | null>(null);
@@ -77,7 +80,8 @@ export class McTimeSimulation {
 		private readonly owner: Pick<
 			MulticonductorCase,
 			'graph' | 'mcOptions' | 'selectedBusId' | 'selectedEdgeId'
-		>,
+		> &
+			Partial<Pick<MulticonductorCase, 'dispatch'>>,
 		private readonly make: Create = create
 	) {}
 
@@ -101,11 +105,14 @@ export class McTimeSimulation {
 	stale = $derived(!!this.simulation && this.made !== JSON.stringify(this.request()));
 	/** The next run goes on from the completed steps. */
 	resumes = $derived(this.completed > 0 && !this.finished && !this.failure && !this.stale);
-	stepsProblem = $derived(
-		this.steps !== null && !(Number.isInteger(this.steps) && this.steps > 0)
-			? 'Enter a whole number of steps, or leave the field empty for all of them.'
-			: ''
-	);
+	/** Why a run cannot start. */
+	problem = $derived.by(() => {
+		if (this.steps !== null && !(Number.isInteger(this.steps) && this.steps > 0))
+			return 'Enter a whole number of steps, or leave the field empty for all of them.';
+		return !this.everyBus && !this.resumes && this.owner.selectedBusId === null
+			? 'Select the bus to record, or record every bus.'
+			: '';
+	});
 	/** The distance from the rated voltage at either end of the map's scale. */
 	spread = $derived(
 		this.completed && this.voltages?.spread ? Math.max(MIN_SPREAD, this.voltages.spread) : null
@@ -222,7 +229,7 @@ export class McTimeSimulation {
 	});
 
 	private request(): McSimulationRequest {
-		const bus = this.owner.selectedBusId;
+		const bus = this.completed ? this.recordedBus : this.owner.selectedBusId;
 		return {
 			solver: { power_flow: { ...this.owner.mcOptions } },
 			record: { voltages: this.everyBus ? ['all'] : bus === null ? [] : [bus] },
@@ -232,6 +239,7 @@ export class McTimeSimulation {
 
 	/** Choose this calculation and read the script. */
 	choose(enabled: () => boolean): Promise<boolean> {
+		this.owner.dispatch?.leave();
 		this.enabled = enabled;
 		return this.simulation || this.error ? Promise.resolve(true) : this.read();
 	}
@@ -248,6 +256,7 @@ export class McTimeSimulation {
 		if (!source) return false;
 		this.close();
 		const abort = (this.abort = new AbortController());
+		this.recordedBus = this.owner.selectedBusId;
 		const request = this.request();
 		this.phase = 'reading';
 		try {
@@ -268,7 +277,7 @@ export class McTimeSimulation {
 	/** Solve the remaining steps, or start again after the last one, a failed
 	 * step or a changed setting. */
 	async run(): Promise<void> {
-		if (this.phase !== 'idle' || this.stepsProblem) return;
+		if (this.phase !== 'idle' || this.problem) return;
 		if (!this.simulation || this.stale || this.finished || this.failure) {
 			if (!(await this.read())) return;
 		}

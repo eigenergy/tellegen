@@ -22,10 +22,19 @@
 		{ label: 'Lowest load voltage', at: totals?.lowest_load_voltage },
 		{ label: 'Highest load voltage', at: totals?.highest_load_voltage }
 	]);
+	const running = $derived(sim.phase === 'running');
+	/** For screen readers: every tenth of the run, and its end. */
+	const announced = $derived.by(() => {
+		if (running)
+			return `${10 * Math.floor((10 * sim.completed) / (sim.info?.step_count ?? 1))}% simulated`;
+		if (!sim.completed || sim.phase !== 'idle') return '';
+		return sim.finished ? 'Simulation finished' : `Stopped after ${sim.completed} steps`;
+	});
 	async function exportCsv() {
 		onAction?.('export');
-		const csv = await sim.csv();
+		// Another case can be shown by the time the file is ready.
 		const name = mc.label.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'case';
+		const csv = await sim.csv();
 		if (csv) download(csv, `${name}-steps.csv`);
 	}
 	const share = $derived(
@@ -77,43 +86,35 @@
 			<button class="plain" type="button" onclick={onsettings}>Power flow settings</button>
 		</fieldset>
 	</details>
-	{#if sim.stepsProblem}<p role="alert">{sim.stepsProblem}</p>{/if}
+	{#if sim.problem}<p role="alert">{sim.problem}</p>{/if}
 	{#if sim.stale && sim.completed}
 		<p>The settings changed. These results are from the earlier settings.</p>
 	{/if}
 	{#if sim.error}<p role="alert">{sim.error}</p>{/if}
 	{#if sim.failure}
-		<p role="alert">
+		<p class="danger" role="alert">
 			Step {sim.failure.step_index + 1} ({elapsedLabel(sim.failure.sample_time_s)}) did not solve:
 			{sim.failure.message}. The steps before it are kept.
 		</p>
 	{/if}
 
 	<div class="actions">
-		{#if sim.phase === 'running'}
-			<span role="status">{sim.completed} of {sim.info?.step_count} steps</span>
-			<button
-				type="button"
-				onclick={() => {
-					onAction?.('stop');
-					sim.stop();
-				}}
-			>
-				Stop
-			</button>
-		{:else}
-			<button
-				type="button"
-				class="primary"
-				disabled={sim.phase !== 'idle' || busy || !!sim.stepsProblem}
-				onclick={() => {
-					onAction?.('analysis');
-					void sim.run();
-				}}
-			>
-				{sim.resumes ? 'Continue' : sim.completed ? 'Run again' : 'Run simulation'}
-			</button>
-		{/if}
+		{#if running}<span>{sim.completed} of {sim.info?.step_count} steps</span>{/if}
+		<!-- One button, so that it keeps the keyboard focus. -->
+		<button
+			type="button"
+			class={{ primary: !running }}
+			disabled={!running && (busy || !!sim.problem)}
+			aria-disabled={sim.phase === 'reading'}
+			onclick={() => {
+				onAction?.(running ? 'stop' : 'analysis');
+				if (running) sim.stop();
+				else void sim.run();
+			}}
+		>
+			{running ? 'Stop' : sim.resumes ? 'Continue' : sim.completed ? 'Run again' : 'Run simulation'}
+		</button>
+		<span class="sr-only" role="status">{announced}</span>
 	</div>
 
 	{#if totals}
@@ -223,6 +224,9 @@
 	p[role='alert'] {
 		color: var(--ink);
 		overflow-wrap: anywhere;
+	}
+	p.danger {
+		color: var(--text-danger);
 	}
 	summary {
 		cursor: pointer;
