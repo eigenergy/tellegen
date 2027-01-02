@@ -5,9 +5,9 @@ import type {
 	McSimulationRequest,
 	McVoltageExtreme
 } from '@tellegen/engine/simulation';
-import { sensColor, type RGBA } from '../colors.js';
+import { outsideColor, sensColor, type RGBA } from '../colors.js';
 import { errorText } from '../format.js';
-import { BusVoltages } from '../mc-time-voltages.js';
+import { BusVoltages, type VoltageLimits } from '../mc-time-voltages.js';
 import type { MulticonductorCase } from '../state.svelte.js';
 
 /** The script a case was opened from, with the files it reads. */
@@ -22,6 +22,9 @@ const create: Create = async (...args) =>
 
 /** The smallest range of the map's voltage scale, per unit. */
 const MIN_SPREAD = 0.01;
+
+/** What the bus colours show: one moment, or something of the whole run. */
+export type McTimeView = 'step' | 'lowest' | 'highest' | 'outside';
 
 /** One case's OpenDSS time simulation (experimental). It reads the script
  * again, so it never touches the case's power flow, load edits or Studies. */
@@ -44,6 +47,11 @@ export class McTimeSimulation {
 	controlsOff = $state(false);
 	/** How many steps the next run solves; all that remain if empty. */
 	steps = $state<number | null>(null);
+	/** The voltage limits to judge by, per unit. A script rarely has any, so
+	 * there are none until they are entered. */
+	lowLimit = $state<number | null>(null);
+	highLimit = $state<number | null>(null);
+	private chosenView = $state<McTimeView>('step');
 
 	constructor(
 		private readonly owner: Pick<
@@ -82,14 +90,59 @@ export class McTimeSimulation {
 	spread = $derived(
 		this.completed && this.voltages?.spread ? Math.max(MIN_SPREAD, this.voltages.spread) : null
 	);
+	limitsProblem = $derived.by(() => {
+		const { lowLimit: low, highLimit: high } = this;
+		const invalid = (v: number | null) => v !== null && !(v > 0 && v < 2);
+		if (invalid(low) || invalid(high))
+			return 'Enter limits per unit of the rated voltage, such as 0.95.';
+		return low !== null && high !== null && low >= high
+			? 'The lower limit must be below the upper limit.'
+			: '';
+	});
+	limits = $derived.by((): VoltageLimits | null =>
+		this.limitsProblem || (this.lowLimit === null && this.highLimit === null)
+			? null
+			: { low: this.lowLimit ?? -Infinity, high: this.highLimit ?? Infinity }
+	);
+	/** Time outside the limits: in all, per bus, and the bus with the most. */
+	outside = $derived.by(() => {
+		const { limits, voltages, completed } = this;
+		if (!limits || !voltages || !completed) return null;
+		const step = this.simulation!.info.step_s;
+		const buses = new Map([...voltages.outside(limits)].map(([bus, n]) => [bus, n * step]));
+		let total = 0;
+		for (let k = 0; k < completed; k++) if (voltages.isOutside(k, limits)) total += step;
+		let longest: string | null = null;
+		for (const [bus, t] of buses) if (longest === null || t > buses.get(longest)!) longest = bus;
+		return { total, buses, longest, most: longest === null ? 0 : buses.get(longest)! };
+	});
+	/** All phase voltages together at every step; null if one bus is recorded. */
+	feeder = $derived(this.completed && this.voltages ? this.voltages.feeder(this.completed) : null);
+	get view(): McTimeView {
+		return this.chosenView === 'outside' && !this.limits ? 'step' : this.chosenView;
+	}
+	set view(view: McTimeView) {
+		this.chosenView = view;
+	}
 	/** Each bus's furthest phase voltage at the shown step, per unit. */
 	private levels = $derived(
-		this.completed && this.voltages ? this.voltages.at(this.stepIndex) : null
+		this.view === 'step' && this.completed && this.voltages
+			? this.voltages.at(this.stepIndex)
+			: null
 	);
 	colors = $derived.by((): ReadonlyMap<string, RGBA> | null => {
-		const spread = this.spread;
-		if (!this.levels || spread === null) return null;
-		return new Map([...this.levels].map(([bus, pu]) => [bus, sensColor((pu - 1) / spread)]));
+		const { view, spread, outside, voltages } = this;
+		if (!this.completed || !voltages || spread === null) return null;
+		const level = (pu: number) => sensColor((pu - 1) / spread);
+		if (view === 'step') return new Map([...this.levels!].map(([bus, pu]) => [bus, level(pu)]));
+		return new Map(
+			[...voltages.extremes].map(([bus, range]) => [
+				bus,
+				view === 'outside'
+					? outsideColor((outside?.buses.get(bus) ?? 0) / (outside?.most || 1))
+					: level(range[view])
+			])
+		);
 	});
 	/** The selected bus over the run, or null while none is selected. */
 	selected = $derived.by(() => {
@@ -98,6 +151,7 @@ export class McTimeSimulation {
 		return {
 			bus,
 			rated: this.voltages.ratedVolts(bus),
+			range: this.voltages.extremes.get(bus) ?? null,
 			traces: this.voltages.traces(bus, this.completed)
 		};
 	});
@@ -197,16 +251,43 @@ export class McTimeSimulation {
 		return lo;
 	}
 
-	/** Show a voltage extreme: its step, and its bus on the map. */
-	show(extreme: McVoltageExtreme) {
-		const bus = this.owner.graph?.buses.find(
-			(b) => b.id.toLowerCase() === extreme.bus.toLowerCase()
-		);
+	private showBus(id: string, step: number) {
+		const bus = this.owner.graph?.buses.find((b) => b.id.toLowerCase() === id.toLowerCase());
 		if (bus) {
 			this.owner.selectedEdgeId = null;
 			this.owner.selectedBusId = bus.id;
 		}
-		this.seek(extreme.step_index);
+		this.seek(step);
+	}
+
+	/** Show a voltage extreme: its step, and its bus on the map. */
+	show(extreme: McVoltageExtreme) {
+		this.showBus(extreme.bus, extreme.step_index);
+	}
+
+	/** Show the bus that is outside the limits for longest, at its worst step. */
+	showLongest() {
+		const bus = this.outside?.longest;
+		const range = bus && this.voltages?.extremes.get(bus);
+		if (!range) return;
+		const { low, high } = this.limits!;
+		const below = low - range.lowest > range.highest - high;
+		this.showBus(bus, below ? range.lowestStep : range.highestStep);
+	}
+
+	/** Show where voltages next leave the limits, from the start again after
+	 * the last time. The bus is the one furthest outside. */
+	showNextOutside() {
+		const { limits, voltages, completed } = this;
+		if (!limits || !voltages) return;
+		const starts = (k: number) =>
+			voltages.isOutside(k, limits) && (k === 0 || !voltages.isOutside(k - 1, limits));
+		for (let n = 1; n <= completed; n++) {
+			const step = (this.stepIndex + n) % completed;
+			if (!starts(step)) continue;
+			this.showBus(voltages.furthestOutside(step, limits)!, step);
+			return;
+		}
 	}
 
 	/** End the worker and drop the results. */

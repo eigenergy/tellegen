@@ -2,7 +2,8 @@
 	/** The dock of a distribution time simulation (experimental): the shown
 	 * step, playback, the map's voltage scale and the selected bus. */
 	import { getAppState } from '../context.svelte.js';
-	import { sensGradient } from '../colors.js';
+	import { outsideGradient, sensGradient } from '../colors.js';
+	import type { McTimeView } from '../controller/mc-time.svelte.js';
 	import { durationLabel, elapsedLabel } from '../water.svelte.js';
 	import McTimeChart from './McTimeChart.svelte';
 	import TimelineDock from './TimelineDock.svelte';
@@ -132,10 +133,28 @@
 		{/snippet}
 		<div class="scale">
 			{#if sim.spread !== null}
+				<label>
+					Bus colours
+					<select bind:value={() => sim.view, (view: McTimeView) => (sim.view = view)}>
+						<option value="step">At the shown time</option>
+						<option value="lowest">Lowest in the run</option>
+						<option value="highest">Highest in the run</option>
+						<option value="outside" disabled={!sim.limits}>Time outside limits</option>
+					</select>
+				</label>
 				<span class="key" data-testid="mc-time-scale">
-					Bus voltage <span class="mono">{pu(1 - sim.spread)}</span>
-					<i style:background={sensGradient}></i>
-					<span class="mono">{pu(1 + sim.spread)}</span> pu of rated
+					{#if sim.view === 'outside'}
+						{#if sim.outside?.most}
+							Less <i style:background={outsideGradient}></i>
+							<span class="mono">{durationLabel(sim.outside.most)}</span> (grey: none)
+						{:else}
+							No bus is outside the limits
+						{/if}
+					{:else}
+						<span class="mono">{pu(1 - sim.spread)}</span>
+						<i style:background={sensGradient}></i>
+						<span class="mono">{pu(1 + sim.spread)}</span> pu of rated
+					{/if}
 				</span>
 			{/if}
 			{#if totals?.lowest_load_voltage}
@@ -160,6 +179,16 @@
 					Go to highest
 				</button>
 			{/if}
+			{#if sim.outside?.total}
+				<button
+					onclick={() => {
+						pause();
+						sim.showNextOutside();
+					}}
+				>
+					Next outside limits
+				</button>
+			{/if}
 		</div>
 		{#if !app.compactLayout}<McTimeChart {mc} />{/if}
 	</TimelineDock>
@@ -179,6 +208,20 @@
 		margin-right: auto;
 		color: var(--text-secondary);
 	}
+	label {
+		display: inline-flex;
+		gap: 6px;
+		align-items: center;
+		color: var(--text-secondary);
+	}
+	select {
+		padding: 2px 4px;
+		font: inherit;
+		color: var(--ink);
+		background: var(--panel-bg);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+	}
 	i {
 		width: 90px;
 		height: 8px;
@@ -196,7 +239,8 @@
 	button:hover {
 		background: var(--surface-hover);
 	}
-	button:focus-visible {
+	button:focus-visible,
+	select:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}

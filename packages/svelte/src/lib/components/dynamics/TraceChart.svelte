@@ -13,6 +13,8 @@
 		hi: ArrayLike<number>;
 		color: string;
 		label: string;
+		/** 0.18 unless set. */
+		alpha?: number;
 	}
 </script>
 
@@ -40,8 +42,10 @@
 	}: {
 		time: Float64Array;
 		series: TraceSeries[];
-		band?: TraceBand | null;
-		refLines?: { value: number; label: string }[];
+		/** One shaded range, or several drawn in order. */
+		band?: TraceBand | TraceBand[] | null;
+		/** Dashed levels, in the caution colour unless set. */
+		refLines?: { value: number; label: string; color?: string }[];
 		unit: string;
 		/** The unit `time` is in, for the labels. */
 		timeUnit?: string;
@@ -70,6 +74,8 @@
 	const plotW = $derived(Math.max(10, width - PAD_L - PAD_R));
 	const plotH = $derived(Math.max(10, height - PAD_T - PAD_B));
 
+	const bands = $derived(band ? [band].flat() : []);
+
 	// The y range over what is visible.
 	const yRange = $derived.by((): [number, number] => {
 		const [x0, x1] = xRange;
@@ -85,9 +91,9 @@
 			}
 		};
 		for (const s of series) scan(s.data);
-		if (band) {
-			scan(band.lo);
-			scan(band.hi);
+		for (const b of bands) {
+			scan(b.lo);
+			scan(b.hi);
 		}
 		for (const r of refLines) {
 			if (r.value >= lo - 0.2 * (hi - lo) && r.value <= hi + 0.2 * (hi - lo)) {
@@ -139,7 +145,7 @@
 		}
 		for (const r of refLines) {
 			g.setLineDash([4, 3]);
-			g.strokeStyle = cssColor('--caution');
+			g.strokeStyle = cssColor(r.color ?? '--caution');
 			const y = Math.round(yOf(r.value)) + 0.5;
 			g.beginPath();
 			g.moveTo(PAD_L, y);
@@ -147,16 +153,16 @@
 			g.stroke();
 			g.setLineDash([]);
 		}
-		if (band) {
-			const idx = m4(time, band.lo, plotW, xRange[0], xRange[1]);
-			const idxHi = m4(time, band.hi, plotW, xRange[0], xRange[1]);
-			g.fillStyle = cssColor(band.color);
-			g.globalAlpha = 0.18;
+		for (const b of bands) {
+			const idx = m4(time, b.lo, plotW, xRange[0], xRange[1]);
+			const idxHi = m4(time, b.hi, plotW, xRange[0], xRange[1]);
+			g.fillStyle = cssColor(b.color);
+			g.globalAlpha = b.alpha ?? 0.18;
 			g.beginPath();
 			idxHi.forEach((i, k) =>
-				k ? g.lineTo(xOf(time[i]), yOf(band.hi[i])) : g.moveTo(xOf(time[i]), yOf(band.hi[i]))
+				k ? g.lineTo(xOf(time[i]), yOf(b.hi[i])) : g.moveTo(xOf(time[i]), yOf(b.hi[i]))
 			);
-			for (let k = idx.length - 1; k >= 0; k--) g.lineTo(xOf(time[idx[k]]), yOf(band.lo[idx[k]]));
+			for (let k = idx.length - 1; k >= 0; k--) g.lineTo(xOf(time[idx[k]]), yOf(b.lo[idx[k]]));
 			g.closePath();
 			g.fill();
 			g.globalAlpha = 1;
@@ -311,7 +317,7 @@
 			</span>
 		{/each}
 		<span class="unit">{unit}</span>
-		{#each refLines as r (r.label)}
+		{#each refLines as r, i (i)}
 			{#if r.value >= yRange[0] && r.value <= yRange[1]}
 				<span class="ref" style:top="{yOf(r.value) - 12}px" style:right="{PAD_R + 2}px">
 					{r.label}

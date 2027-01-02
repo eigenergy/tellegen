@@ -114,6 +114,39 @@ test('a stopped or shortened run keeps its steps, and turning the switch off hid
 	await expect(slider).toHaveCount(0);
 });
 
+test('the whole run shows as bands, extremes and time outside limits', async ({ page }) => {
+	await open(page);
+	await panel(page).getByRole('button', { name: 'Run simulation' }).click();
+	await expect(panel(page).getByRole('button', { name: 'Run again' })).toBeVisible({
+		timeout: 30_000
+	});
+	const overview = page.getByTestId('mc-time-overview');
+	await expect(overview).toContainText('middle 90%');
+	const colours = page.getByLabel('Bus colours');
+	await expect(colours.getByRole('option', { name: 'Time outside limits' })).toBeDisabled();
+
+	await panel(page).getByLabel('Lower').fill('0.97');
+	await panel(page).getByLabel('Upper').fill('1.03');
+	const results = panel(page).getByLabel('Simulation results');
+	await expect(results).toContainText('6 h, at 11 buses');
+	await colours.selectOption('outside');
+	await expect(page.getByTestId('mc-time-scale')).toContainText('5 h 25 min');
+
+	const slider = page.getByTestId('mc-time-scrubber');
+	await slider.focus();
+	await page.keyboard.press('Home');
+	await page.getByRole('button', { name: 'Next outside limits' }).click();
+	await expect(slider).toHaveAttribute('aria-valuetext', /^Day 1 10:35/);
+	await results.getByRole('button', { name: /5 h 25 min at s3n8/ }).click();
+	const chart = page.getByTestId('mc-time-chart').filter({ visible: true });
+	await expect(chart).toContainText('5 h 25 min outside 0.97 to 1.03 pu');
+	await chart.getByRole('button', { name: 'Show all buses' }).click();
+	await expect(overview).toBeVisible();
+
+	await panel(page).getByLabel('Lower').fill('1.2');
+	await expect(panel(page).getByRole('alert')).toContainText('below the upper limit');
+});
+
 test('a script that cannot run names the reason', async ({ page }) => {
 	const files = timeFeeder();
 	files['feeder/Master.dss'] = files['feeder/Master.dss'].replace(

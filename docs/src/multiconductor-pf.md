@@ -205,6 +205,18 @@ the transformer windings and sources. A network without one stays grey. Select
 a bus to see its phase voltages over time. **Go to lowest** and **Go to
 highest** show the load voltage extremes, where and when they occur.
 
+While no bus is selected, the chart shows all buses together: the range from the
+lowest to the highest phase voltage at each step, a darker band for the middle
+90%, and the median. The same range stays behind the lines of a selected bus.
+
+**Bus colours** switches the map and diagrams from the shown time to the whole
+run: the lowest or the highest voltage of each bus, or its time outside limits.
+A script rarely states voltage limits, so enter them under **Voltage limits**,
+per unit of the rated voltage. Either one can stay empty. The results then show
+how long any bus was outside them, and which bus was outside for longest. **Next
+outside limits** moves to the next time voltages leave the limits. A step counts
+in full if any phase of a bus is outside. Changing limits does not need a new run.
+
 A simulation reads the original files. It does not include load edits made in
 the app, and it is not saved in a Study. Recording every bus of a large network
 for a year can exceed the memory limit. Record only the selected bus in that

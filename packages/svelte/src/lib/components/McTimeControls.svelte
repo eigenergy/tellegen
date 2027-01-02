@@ -114,6 +114,18 @@
 	</div>
 
 	{#if totals}
+		<fieldset class="limits">
+			<legend>Voltage limits, per unit of rated</legend>
+			<label>
+				Lower
+				<input type="number" min="0" step="0.01" placeholder="None" bind:value={sim.lowLimit} />
+			</label>
+			<label>
+				Upper
+				<input type="number" min="0" step="0.01" placeholder="None" bind:value={sim.highLimit} />
+			</label>
+		</fieldset>
+		{#if sim.limitsProblem}<p role="alert">{sim.limitsProblem}</p>{/if}
 		<dl aria-label="Simulation results">
 			{#each extremes as { label, at } (label)}
 				{#if at}
@@ -146,6 +158,30 @@
 				<dt>Feeder losses</dt>
 				<dd>{kilo(totals.loss_energy_wh.re, 'Wh')}{share}</dd>
 			</div>
+			{#if sim.outside}
+				{@const outside = sim.outside}
+				<div>
+					<dt>Time outside limits</dt>
+					<dd>
+						{#if outside.longest}
+							{durationLabel(outside.total)}, at {outside.buses.size}
+							{outside.buses.size === 1 ? 'bus' : 'buses'}
+						{:else}
+							None
+						{/if}
+					</dd>
+				</div>
+				{#if outside.longest}
+					<div>
+						<dt>Longest at one bus</dt>
+						<dd>
+							<button class="plain" type="button" onclick={() => sim.showLongest()}>
+								{durationLabel(outside.most)} at {outside.longest}
+							</button>
+						</dd>
+					</div>
+				{/if}
+			{/if}
 			{#if totals.retried_steps}
 				<div>
 					<dt>Steps solved on a second try</dt>
@@ -153,10 +189,9 @@
 				</div>
 			{/if}
 		</dl>
+		{#if app.compactLayout}<McTimeChart {mc} />{/if}
 		{#if mc.selectedBusId === null}
 			<p>Select a bus to see its voltages over time.</p>
-		{:else if app.compactLayout}
-			<McTimeChart {mc} />
 		{/if}
 	{/if}
 </section>
@@ -200,6 +235,18 @@
 		gap: 10px;
 		align-items: center;
 		justify-content: space-between;
+	}
+	.limits {
+		grid-template-columns: 1fr 1fr;
+		gap: 6px 16px;
+	}
+	.limits legend {
+		padding: 0 0 6px;
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
+	.limits input[type='number'] {
+		width: 80px;
 	}
 	.check {
 		justify-content: flex-start;

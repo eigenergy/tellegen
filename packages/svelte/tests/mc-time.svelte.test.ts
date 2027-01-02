@@ -81,6 +81,38 @@ describe('a time simulation of a case', () => {
 		expect(made[1].request).toMatchObject({ record: { voltages: ['lv'] } });
 	});
 
+	it('judges the run by limits once they are entered, and colours the map by it', async () => {
+		const { time, owner } = simulation();
+		await time.choose(() => true);
+		await time.run();
+		expect([time.limits, time.outside]).toEqual([null, null]);
+		time.view = 'outside';
+		expect(time.view).toBe('step');
+
+		time.lowLimit = 1.1;
+		time.highLimit = 1;
+		expect(time.limitsProblem).toContain('below the upper');
+		time.lowLimit = 95;
+		expect(time.limitsProblem).toContain('per unit');
+		time.lowLimit = 0.95;
+		time.highLimit = null;
+		expect(time.outside).toMatchObject({ total: 3600, longest: 'lv', most: 3600 });
+		expect(time.view).toBe('outside');
+		expect(time.colors!.get('mv')).not.toEqual(time.colors!.get('lv'));
+		const outside = time.colors!.get('lv');
+		time.view = 'lowest';
+		expect(time.colors!.get('lv')).not.toEqual(outside);
+
+		time.seek(2);
+		time.showNextOutside();
+		expect([time.stepIndex, owner.selectedBusId]).toEqual([1, 'lv']);
+		time.seek(0);
+		time.showLongest();
+		expect(time.stepIndex).toBe(1);
+		expect(time.selected?.range).toMatchObject({ lowestStep: 1 });
+		expect(time.stale).toBe(false);
+	});
+
 	it('hides with the experimental switch, and keeps the steps of a stopped run', async () => {
 		const { time, made } = simulation();
 		let on = $state(true);

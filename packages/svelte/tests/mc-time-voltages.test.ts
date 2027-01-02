@@ -24,6 +24,48 @@ describe('bus voltages over time', () => {
 		const voltages = new BusVoltages({ info: info, channelsAt: (k) => rows[k] } as never, single);
 		voltages.extend(1);
 		expect(voltages.ratedVolts('lv')).toBe(230);
+		expect(voltages.feeder(1)).toBeNull();
+	});
+
+	it('sums up the whole run, and counts on as steps arrive', () => {
+		const voltages = new BusVoltages({ info, channelsAt: (k) => rows[k] } as never, graph);
+		const dip = (LV * 0.9 + 10) / LV;
+		voltages.extend(2);
+		const limits = { low: 0.95, high: 1.005 };
+		expect([...voltages.outside(limits)]).toEqual([
+			['mv', 1],
+			['lv', 1]
+		]);
+		voltages.extend(3);
+		expect(voltages.extremes.get('lv')).toMatchObject({ lowestStep: 1, highestStep: 0 });
+		expect(voltages.extremes.get('lv')!.lowest).toBeCloseTo(dip);
+		expect(voltages.extremes.get('mv')).toMatchObject({ highestStep: 1 });
+		const bands = voltages.feeder(3)!;
+		expect([...bands.lowest]).toEqual([1, expect.closeTo(dip), 1]);
+		expect([...bands.highest]).toEqual([1, expect.closeTo(1.01), 1]);
+
+		expect(voltages.outside(limits).get('lv')).toBe(1);
+		expect([0, 1, 2].map((k) => voltages.isOutside(k, limits))).toEqual([false, true, false]);
+		expect(voltages.furthestOutside(1, limits)).toBe('lv');
+		expect(voltages.furthestOutside(0, limits)).toBeNull();
+		expect([...voltages.outside({ low: 0.5, high: 1.005 })]).toEqual([['mv', 1]]);
+	});
+
+	it('finds the phase outside the limits, not the one furthest from rated', () => {
+		const two = { buses: [bus('mv', ['1'], 11_000), bus('lv', ['1', '2'], 400)], edges: [] };
+		const channels = [
+			info.channels[0],
+			...info.channels.slice(2, 3),
+			{ ...info.channels[2], terminal: '2' }
+		];
+		const row = Float64Array.from([MV, LV * 0.985, LV * 1.05]);
+		const voltages = new BusVoltages(
+			{ info: { ...info, channels }, channelsAt: () => row } as never,
+			two as unknown as DistGraph
+		);
+		voltages.extend(1);
+		expect(voltages.at(0).get('lv')).toBeCloseTo(1.05);
+		expect(voltages.furthestOutside(0, { low: 0.99, high: 1.1 })).toBe('lv');
 	});
 });
 
