@@ -2,6 +2,7 @@
 	import { getAppState, getController } from '../../context.svelte.js';
 	import { markers, sinceEvent } from '../../dynamics/events.js';
 	import { SPEEDS, type Speed } from '../../dynamics/player.svelte.js';
+	import TimelineDock from '../TimelineDock.svelte';
 	import DynamicsTraces from './DynamicsTraces.svelte';
 
 	let {
@@ -21,7 +22,14 @@
 	const run = $derived(record?.run ?? null);
 	const f0 = $derived(run?.meta.base_frequency ?? 60);
 	const tEnd = $derived(run ? run.time[run.time.length - 1] : 0);
-	const marks = $derived(record ? markers(record.events, f0) : []);
+	const marks = $derived(
+		(record ? markers(record.events, f0) : []).map((m, key) => ({
+			...m,
+			key,
+			at: (100 * m.t) / tEnd
+		}))
+	);
+	const speeds = SPEEDS.map((value) => ({ value, label: `${value}×` }));
 	const step = $derived(run?.outputStep ?? 0.01);
 	let showTraces = $state(true);
 	let traceHeight = $state(160);
@@ -86,67 +94,52 @@
 <svelte:document onvisibilitychange={() => document.hidden && player.pause()} />
 
 {#if run && record}
-	<section
-		class={['timeline', { compact: app.compactLayout, flush }]}
-		aria-label="Dynamics playback"
+	<TimelineDock
+		id="dyn"
+		label="Dynamics playback"
 		data-dyn-timeline
-		bind:offsetHeight={dockHeight}
+		bind:dockHeight
+		{flush}
+		compactLayout="inline"
+		playing={player.playing}
+		ontoggle={() => player.toggle()}
+		speed={player.speed}
+		{speeds}
+		onspeed={(value) => (player.speed = value as Speed)}
+		max={tEnd}
+		{step}
+		value={player.t}
+		{valueText}
+		{marks}
+		endLabel={`${tEnd} s`}
+		onscrub={(t) => {
+			player.pause();
+			player.seek(t);
+		}}
 	>
-		<div class="controls">
-			<button
-				class="play"
-				aria-label={player.playing ? 'Pause' : 'Play'}
-				onclick={() => player.toggle()}
-				data-testid="dyn-play">{player.playing ? '❚❚' : '▶'}</button
-			>
-			<label class="speed"
-				><span class="sr-only">Playback speed</span>
-				<select
-					value={String(player.speed)}
-					onchange={(e) => (player.speed = Number(e.currentTarget.value) as Speed)}
-				>
-					{#each SPEEDS as s (s)}<option value={String(s)}>{s}×</option>{/each}
-				</select></label
-			>
-			<label class="slow" title="0.25× from 0.1 s before to 1.5 s after each event"
-				><input type="checkbox" bind:checked={player.slowAroundEvents} /> Slow at events</label
-			>
-			<!-- Fixed width, the event on its own line: the scrubber beside it
-			     must not move as the readout grows. -->
-			<output class="time" data-testid="dyn-time"
-				><span>Time {player.t.toFixed(3)} s</span>{#if after}<span class="dim"
-						>{after.since} after {after.what}</span
-					>{/if}</output
-			>
-			<div class="scrub">
-				<input
-					type="range"
-					min="0"
-					max={tEnd}
-					{step}
-					value={player.t}
-					aria-label="Simulation time"
-					aria-valuetext={valueText}
-					data-testid="dyn-scrubber"
-					oninput={(e) => {
-						player.pause();
-						player.seek(Number(e.currentTarget.value));
-					}}
-				/>
-				<div class="marks" aria-hidden="true">
-					{#each marks as m, i (i)}
-						<span class={['mark', m.kind]} style:left="{(100 * m.t) / tEnd}%" title={m.label}
-						></span>
-					{/each}
-				</div>
-			</div>
-			<span class="end">{tEnd} s</span>
+		{#snippet options()}
 			{#if !app.compactLayout}
-				<button class="toggle" aria-expanded={showTraces} onclick={() => (showTraces = !showTraces)}
-					>{showTraces ? 'Hide traces' : 'Traces'}</button
-				>
+				<label class="slow" title="0.25× from 0.1 s before to 1.5 s after each event">
+					<input type="checkbox" bind:checked={player.slowAroundEvents} /> Slow at events
+				</label>
 			{/if}
-		</div>
+		{/snippet}
+		{#snippet readout()}
+			<span>Time {player.t.toFixed(3)} s</span>{#if after}<span class="dim">
+					{after.since} after {after.what}
+				</span>{/if}
+		{/snippet}
+		{#snippet actions()}
+			{#if !app.compactLayout}
+				<button
+					class="toggle"
+					aria-expanded={showTraces}
+					onclick={() => (showTraces = !showTraces)}
+				>
+					{showTraces ? 'Hide traces' : 'Traces'}
+				</button>
+			{/if}
+		{/snippet}
 		{#if showTraces && !app.compactLayout}
 			<button
 				class="resize"
@@ -170,65 +163,10 @@
 			></button>
 			<DynamicsTraces {run} events={record.events} height={traceHeight} />
 		{/if}
-	</section>
+	</TimelineDock>
 {/if}
 
 <style>
-	.timeline {
-		position: fixed;
-		left: var(--tellegen-dock-left, 20px);
-		right: var(--tellegen-dock-right, 20px);
-		bottom: 12px;
-		z-index: var(--z-dock);
-		display: grid;
-		gap: 6px;
-		padding: 8px 12px 10px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-sm);
-		background: var(--panel);
-		backdrop-filter: blur(6px);
-		box-shadow: var(--elev-1, 0 4px 24px rgb(0 0 0 / 0.12));
-		color: var(--ink);
-		font-size: var(--fs-label);
-	}
-	.timeline.compact {
-		left: 8px;
-		right: 8px;
-		bottom: 40px;
-		padding: 4px 8px;
-	}
-	.timeline.compact.flush {
-		left: 0;
-		right: 0;
-		bottom: 0;
-		border-width: 1px 0 0;
-		border-radius: 0;
-		box-shadow: none;
-		backdrop-filter: none;
-	}
-	.controls {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	.play {
-		width: 34px;
-		height: 30px;
-		border: 1px solid var(--accent-fill);
-		border-radius: var(--radius-sm);
-		background: var(--accent-fill);
-		color: var(--on-accent);
-		cursor: pointer;
-		font-size: 12px;
-	}
-	select {
-		padding: 2px 4px;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-control);
-		background: var(--raised);
-		color: var(--ink);
-		font: inherit;
-	}
 	.slow {
 		display: flex;
 		align-items: center;
@@ -236,63 +174,6 @@
 		font-size: var(--fs-label);
 		color: var(--text-secondary);
 		white-space: nowrap;
-	}
-	.time {
-		display: grid;
-		flex: none;
-		width: 22ch;
-		font-family: var(--font-sans);
-		font-variant-numeric: tabular-nums;
-		line-height: 1.2;
-		white-space: nowrap;
-	}
-	.dim {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		color: var(--text-tertiary);
-		font-size: var(--fs-label);
-	}
-	.scrub {
-		position: relative;
-		flex: 1;
-		min-width: 120px;
-	}
-	.scrub input {
-		width: 100%;
-		accent-color: var(--accent-fill);
-	}
-	.marks {
-		position: absolute;
-		inset: -10px 7px auto 7px;
-		height: 12px;
-		pointer-events: none;
-	}
-	/* An event is a short tick on the track: red for a fault, grey for clearing,
-	   ink for a trip or a load change. */
-	.mark {
-		position: absolute;
-		width: 2px;
-		height: 10px;
-		transform: translateX(-50%);
-		background: var(--ink);
-	}
-	.mark.fault {
-		background: var(--alarm);
-	}
-	.mark.clear {
-		background: var(--text-tertiary);
-	}
-	.end {
-		color: var(--text-tertiary);
-		font-family: var(--font-sans);
-	}
-	.toggle {
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: var(--raised);
-		color: var(--ink);
-		font: inherit;
-		cursor: pointer;
 	}
 	.resize {
 		display: block;
@@ -308,13 +189,5 @@
 	.resize:hover,
 	.resize:focus-visible {
 		border-top-color: var(--accent);
-	}
-	.compact .slow,
-	.compact .end,
-	.compact .time .dim {
-		display: none;
-	}
-	.compact .time {
-		width: 14ch;
 	}
 </style>
