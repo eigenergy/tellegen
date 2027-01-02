@@ -143,6 +143,34 @@ the fallback evaluates the original equations at all voltages, without promising
 convergence. Merely going outside the band does not mark an unchanged impedance
 load as modified.
 
+## Simulate scheduled loads in Rust
+
+`McSimulationSession` solves a PowerIO `McSequentialSimulation`, such as an
+OpenDSS daily, yearly, duty-cycle or time run. Loads follow their schedules.
+Sources, taps and capacitors stay at their written settings, and controls must
+be off. Generators, storage and closed switches are refused.
+
+```rust,ignore
+let module = powerio::import_dss_sequential_simulation("Master.dss")?;
+let mut run = tellegen::McSimulationSession::from_module(&module, Default::default())?;
+while let Some(step) = run.step()? {
+    let voltages = run.power_flow().terminal_voltages();
+    println!("{} s: {:?}", step.schedule.sample_time.as_seconds_f64(), step.status);
+}
+```
+
+`run(max_steps)` solves several steps and returns them with the status. The
+network is factored once, and each step starts from the voltages of the step
+before it. Each step reports its time, iterations, damping and summary. Terminal
+voltages, currents and the full result are those of the last completed step.
+The requested observations in the simulation are not evaluated.
+
+A step that does not converge is tried again from the last completed step, up
+to three times by default. Each retry halves the damping and doubles the
+iteration limit. Such a step has the status `ConvergedWithLowerDamping`, and the
+next step starts with the original settings. If every attempt fails, the run
+stops and keeps the completed steps and the last converged voltages.
+
 ## Energized-network scope and saved results
 
 Loading a case detects bus islands without a voltage source. **Network** and **Saved studies**

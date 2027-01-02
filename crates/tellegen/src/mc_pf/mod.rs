@@ -18,11 +18,16 @@ pub(crate) mod input;
 mod linear;
 mod loads;
 mod network;
+mod simulation;
 mod tables;
 
 pub use input::{
     parse_bmopf_instance, solve_bmopf_json, solve_mc_module_json, validate_bmopf_json,
     validate_mc_module, validate_mc_module_json,
+};
+pub use simulation::{
+    McSimulationChunk, McSimulationOptions, McSimulationSession, McSimulationStatus,
+    McSimulationStep, McStepFailure, McStepStatus,
 };
 pub use tables::{McPfResultMetadata, McPfResultTables};
 
@@ -417,15 +422,20 @@ pub struct McPfSession {
 impl McPfSession {
     /// Prepare, factor, and solve the initial operating point once.
     pub fn new(instance: McAcPfInstance, options: McPfOptions) -> Result<Self, String> {
-        Self::prepare(instance, options, false)
+        Self::prepare(instance, &[options], false).map(|(session, _)| session)
     }
 
+    /// Prepare and factor once, then solve with the first of `attempts` that
+    /// converges. Returns the session, which keeps those options, and the
+    /// position of the attempt it used.
     fn prepare(
         instance: McAcPfInstance,
-        options: McPfOptions,
+        attempts: &[McPfOptions],
         elements_validated: bool,
-    ) -> Result<Self, String> {
-        validate_options(&options)?;
+    ) -> Result<(Self, usize), String> {
+        for options in attempts {
+            validate_options(options)?;
+        }
         let started = profile_now();
         let (prepared, timing) = PreparedNetwork::prepare_timed(&instance, elements_validated)?;
         let base_power = prepared
@@ -445,14 +455,15 @@ impl McPfSession {
             factor_ms: timing.factor_ms,
             ..McPfProfile::default()
         };
-        let state = iterate(&prepared, &options, None, &mut profile)?;
+        let (state, used) = iterate_attempts(&prepared, attempts, None, &mut profile)?;
+        let options = attempts[used];
         let summarized = profile_now();
         let summary = summarize(&prepared, &options, &state, 1)?;
         let finished = profile_now();
         profile.summary_ms = elapsed_ms(summarized, finished);
         profile.total_ms = elapsed_ms(started, finished);
         profile.timed = started.is_some();
-        Ok(Self {
+        let session = Self {
             base_instance: instance,
             full_network: None,
             excluded_islands: Vec::new(),
@@ -471,7 +482,8 @@ impl McPfSession {
             cold_profile: profile,
             solve_count: 1,
             materializations: Cell::new(0),
-        })
+        };
+        Ok((session, used))
     }
 
     /// Parse a stored PowerIO multiconductor module and create a retained session.
@@ -507,7 +519,7 @@ impl McPfSession {
         let converted = profile_now();
         // `validate_mc_module` above checked every element of the module's
         // network, of which the instance's network is all or a selection.
-        let mut session = Self::prepare(instance, options, true)?;
+        let (mut session, _) = Self::prepare(instance, &[options], true)?;
         if module.extensions().contains_key(energized::EXTENSION) {
             if let powerio::PioValue::MulticonductorNetwork(network) = module.value() {
                 session.full_network = Some(network.clone());
@@ -861,6 +873,20 @@ impl McPfSession {
             next_power[load][edit.branch] = Complex64::new(edit.p_w, edit.q_var);
         }
 
+        self.solve_powers(next_power, &[self.options], started)?;
+        Ok(&self.summary)
+    }
+
+    /// Set every prepared load's branch powers, in prepared load order, and
+    /// solve from the last converged voltage with the first of `attempts`
+    /// that converges. Returns that attempt's position; the session keeps its
+    /// options. On failure the previous operating point is retained.
+    fn solve_powers(
+        &mut self,
+        next_power: Vec<Vec<Complex64>>,
+        attempts: &[McPfOptions],
+        started: Option<f64>,
+    ) -> Result<usize, String> {
         // Only the prepared current laws change. A load whose power is
         // unchanged keeps its law (and nominal admittance) exactly.
         let mut previous = Vec::new();
@@ -879,21 +905,25 @@ impl McPfSession {
         let mut profile = McPfProfile::default();
         let solved = applied
             .and_then(|()| {
-                iterate(
+                iterate_attempts(
                     &self.prepared,
-                    &self.options,
+                    attempts,
                     Some(&self.state.voltage),
                     &mut profile,
                 )
             })
-            .and_then(|state| {
+            .and_then(|(state, used)| {
                 let summarized = profile_now();
-                let summary =
-                    summarize(&self.prepared, &self.options, &state, self.solve_count + 1)?;
+                let summary = summarize(
+                    &self.prepared,
+                    &attempts[used],
+                    &state,
+                    self.solve_count + 1,
+                )?;
                 profile.summary_ms = elapsed_ms(summarized, profile_now());
-                Ok((state, summary))
+                Ok((state, summary, used))
             });
-        let (state, summary) = match solved {
+        let (state, summary, used) = match solved {
             Ok(solved) => solved,
             Err(error) => {
                 for (index, power) in previous {
@@ -905,13 +935,14 @@ impl McPfSession {
             }
         };
         self.state = state;
+        self.options = attempts[used];
         self.summary = summary;
         self.summary.network_scope = energized::scope(&self.excluded_islands);
         self.solve_count += 1;
         profile.total_ms = elapsed_ms(started, profile_now());
         profile.timed = started.is_some();
         self.profile = profile;
-        Ok(&self.summary)
+        Ok(used)
     }
 }
 
@@ -1829,6 +1860,25 @@ fn iterate(
     profile: &mut McPfProfile,
 ) -> Result<FixedPoint, String> {
     iterate_cancellable(prepared, options, initial_voltage, profile, None)
+}
+
+/// [`iterate`] with each set of options in turn, always from the same initial
+/// voltage, until one converges. Returns its fixed point and its position, or
+/// the last error.
+fn iterate_attempts(
+    prepared: &PreparedNetwork,
+    attempts: &[McPfOptions],
+    initial_voltage: Option<&[Complex64]>,
+    profile: &mut McPfProfile,
+) -> Result<(FixedPoint, usize), String> {
+    let mut failure = "no solver options were given".to_owned();
+    for (used, options) in attempts.iter().enumerate() {
+        match iterate(prepared, options, initial_voltage, profile) {
+            Ok(state) => return Ok((state, used)),
+            Err(error) => failure = error,
+        }
+    }
+    Err(failure)
 }
 
 fn iterate_cancellable(

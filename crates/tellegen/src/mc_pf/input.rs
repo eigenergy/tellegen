@@ -942,7 +942,7 @@ pub(super) fn is_disabled_line(object: &powerio_dist::UntypedObject) -> bool {
             })
 }
 
-fn reject_lossy_diagnostics(module: &powerio::PioModule<PioValue>) -> Result<(), String> {
+pub(super) fn reject_lossy_diagnostics<T>(module: &powerio::PioModule<T>) -> Result<(), String> {
     let lossy: Vec<String> = module
         .diagnostics()
         .iter()

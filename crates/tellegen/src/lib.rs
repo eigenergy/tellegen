@@ -153,8 +153,9 @@ pub use mc_pf::{
     McExcludedEquipment, McExcludedIsland, McLoadBranchState, McLoadModelAssessment,
     McLoadModelChange, McLoadModelStatus, McLoadPowerEdit, McNetworkScope, McPfDetail,
     McPfDetailQuery, McPfOptions, McPfProfile, McPfResult, McPfResultTables, McPfSession,
-    McPfSummary, McSourceReaction, McStudySnapshot, McTerminalResult, McVoltageViolation,
-    FIXED_CONTROLS_EXTENSION,
+    McPfSummary, McSimulationChunk, McSimulationOptions, McSimulationSession, McSimulationStatus,
+    McSimulationStep, McSourceReaction, McStepFailure, McStepStatus, McStudySnapshot,
+    McTerminalResult, McVoltageViolation, FIXED_CONTROLS_EXTENSION,
 };
 #[cfg(feature = "sensitivity")]
 pub use plan::{
