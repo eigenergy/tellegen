@@ -370,7 +370,7 @@ fn totals_add_up_the_steps() {
     let energy = |power: &dyn Fn(&tellegen::McSimulationStep) -> f64| -> f64 {
         chunk.steps.iter().map(|s| power(s) * 0.5).sum()
     };
-    let source = energy(&|s| s.summary.source_power_into_network.re);
+    let source = energy(&|s| s.source_power.re);
     let load = energy(&|s| s.load_power.re);
     assert!(load > 1000.0 && totals.loss_energy_wh.re > 0.0);
     assert!((totals.source_energy_wh.re - source).abs() < 1e-6);
@@ -401,10 +401,7 @@ fn totals_add_up_the_steps() {
         (value(best), best.schedule.step_index)
     };
     let peak = totals.peak_source_power.unwrap();
-    assert_eq!(
-        (peak.p_w, peak.step_index),
-        by(&|s| s.summary.source_power_into_network.re)
-    );
+    assert_eq!((peak.p_w, peak.step_index), by(&|s| s.source_power.re));
     let low = totals.lowest_load_voltage.as_ref().unwrap();
     let (value, step) = by(&|s| -s.summary.min_voltage_pu.unwrap());
     assert_eq!((-low.voltage_pu, low.step_index), (value, step));
@@ -415,6 +412,40 @@ fn totals_add_up_the_steps() {
         high.voltage_pu,
         by(&|s| s.summary.max_voltage_pu.unwrap()).0
     );
+}
+
+#[test]
+fn feeder_losses_leave_out_the_source_impedance() {
+    let mut run = session(&feeder(12.0, DAY), tight());
+    while let Some(step) = run.step().unwrap() {
+        let result = run.power_flow().build_result().unwrap();
+        let sum = |wanted: &dyn Fn(&str) -> bool| -> (f64, f64) {
+            let ports = result.element_ports.iter();
+            ports
+                .filter(|p| p.kind != "load" && wanted(&p.element))
+                .fold((0.0, 0.0), |(p, q), port| {
+                    (
+                        p + port.power_into_element.re,
+                        q + port.power_into_element.im,
+                    )
+                })
+        };
+        let impedance = "_pio_vsource_source_impedance";
+        let close = |a: tellegen::McComplex, b: (f64, f64)| {
+            assert!((a.re - b.0).abs() < 1e-6 && (a.im - b.1).abs() < 1e-6);
+        };
+        let behind = sum(&|name| name == impedance);
+        assert!(behind.0 > 0.0);
+        close(step.source_impedance_loss, behind);
+        close(step.loss_power, sum(&|name| name != impedance));
+        // What leaves the source bus is what the feeder's first line takes.
+        let into_l1 = result
+            .element_ports
+            .iter()
+            .filter(|p| p.element == "l1" && p.bus == "sourcebus");
+        let p: f64 = into_l1.map(|p| p.power_into_element.re).sum();
+        assert!((step.source_power.re - p).abs() < 1e-3, "{p}");
+    }
 }
 
 #[test]

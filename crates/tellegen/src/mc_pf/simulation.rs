@@ -8,7 +8,9 @@ use powerio::{McObservationRequest, McSequentialSimulation, McStepSchedule};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::observation::{load_power, McChannel, McSimulationTotals, Observer};
+use super::observation::{
+    absorbed_power, load_power, source_impedances, McChannel, McSimulationTotals, Observer,
+};
 use super::{
     input, profile_now, validate_options, McComplex, McPfOptions, McPfSession, McPfSummary,
 };
@@ -84,8 +86,18 @@ pub struct McSimulationStep {
     pub damping: f64,
     /// Iterations of the attempt that converged.
     pub iterations: usize,
+    /// Power the sources deliver to the feeder, VA, after the loss in their
+    /// own impedance.
+    pub source_power: McComplex,
     /// Power absorbed by all loads, VA.
     pub load_power: McComplex,
+    /// Power absorbed by lines, transformers, capacitors and shunts, VA.
+    pub loss_power: McComplex,
+    /// Power absorbed by the impedance of OpenDSS sources, VA, in neither
+    /// `source_power` nor `loss_power`.
+    pub source_impedance_loss: McComplex,
+    /// The power-flow summary. Its source power and loss are those of the
+    /// ideal source voltages, so both include `source_impedance_loss`.
     pub summary: McPfSummary,
     /// The recorded values, one per [`McSimulationSession::channels`] entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -162,6 +174,8 @@ pub struct McSimulationSession {
     slots: Vec<(usize, usize)>,
     /// Branch count of each prepared load.
     branch_counts: Vec<usize>,
+    /// Prepared elements that are the impedance of an OpenDSS source.
+    source_impedances: Vec<usize>,
     /// Evaluated powers, in PowerIO load-branch order.
     sampled: Vec<(f64, f64)>,
     /// Step 0, solved while preparing and not yet handed out.
@@ -207,7 +221,8 @@ impl McSimulationSession {
         let (power_flow, used) = McPfSession::prepare(instance, &attempts, true)
             .map_err(|error| format!("simulation step 0 could not be solved: {error}"))?;
         let (slots, branch_counts) = load_slots(&simulation, &power_flow)?;
-        let first = completed_step(schedule, used, &power_flow)?;
+        let source_impedances = source_impedances(&power_flow);
+        let first = completed_step(schedule, used, &power_flow, &source_impedances)?;
         Ok(Self {
             sampled: vec![(0.0, 0.0); slots.len()],
             simulation,
@@ -215,6 +230,7 @@ impl McSimulationSession {
             attempts,
             slots,
             branch_counts,
+            source_impedances,
             first: Some(first),
             observer: Observer::default(),
             totals: McSimulationTotals::default(),
@@ -355,11 +371,12 @@ impl McSimulationSession {
             power[load][branch] = Complex64::new(p_w, q_var);
         }
         match self.power_flow.solve_powers(power, &self.attempts, started) {
-            Ok(used) => completed_step(schedule, used, &self.power_flow).map_err(|message| {
-                failure.damping = vec![self.power_flow.options().damping];
-                failure.message = message;
-                failure
-            }),
+            Ok(used) => completed_step(schedule, used, &self.power_flow, &self.source_impedances)
+                .map_err(|message| {
+                    failure.damping = vec![self.power_flow.options().damping];
+                    failure.message = message;
+                    failure
+                }),
             Err(message) => {
                 failure.damping = self.attempts.iter().map(|o| o.damping).collect();
                 failure.message = message;
@@ -373,8 +390,11 @@ fn completed_step(
     schedule: McStepSchedule,
     used: usize,
     power_flow: &McPfSession,
+    source_impedances: &[usize],
 ) -> Result<McSimulationStep, String> {
     let summary = power_flow.summary().clone();
+    let behind_source = absorbed_power(power_flow, source_impedances);
+    let feeder = |p: McComplex| (Complex64::new(p.re, p.im) - behind_source).into();
     Ok(McSimulationStep {
         schedule,
         status: if used == 0 {
@@ -385,7 +405,10 @@ fn completed_step(
         attempts: used + 1,
         damping: power_flow.options().damping,
         iterations: summary.iterations,
+        source_power: feeder(summary.source_power_into_network),
         load_power: load_power(power_flow)?.into(),
+        loss_power: feeder(summary.passive_loss),
+        source_impedance_loss: behind_source.into(),
         summary,
         values: Vec::new(),
     })

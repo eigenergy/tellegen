@@ -246,7 +246,8 @@ fn named<'a>(
 }
 
 const STEP_COLUMNS: &str = "step,time_s,status,damping,iterations,min_load_voltage_pu,\
-max_load_voltage_pu,source_p_w,source_q_var,load_p_w,load_q_var,loss_p_w,loss_q_var";
+max_load_voltage_pu,source_p_w,source_q_var,load_p_w,load_q_var,loss_p_w,loss_q_var,\
+source_impedance_loss_p_w,source_impedance_loss_q_var";
 
 /// One row per completed step, written as the run goes on.
 struct CsvFile {
@@ -289,10 +290,11 @@ impl CsvFile {
             optional(step.summary.min_voltage_pu),
             optional(step.summary.max_voltage_pu),
         );
-        let powers: [McComplex; 3] = [
-            step.summary.source_power_into_network,
+        let powers: [McComplex; 4] = [
+            step.source_power,
             step.load_power,
-            step.summary.passive_loss,
+            step.loss_power,
+            step.source_impedance_loss,
         ];
         let powers = powers.iter().flat_map(|p| [p.re, p.im]);
         for value in powers.chain(step.values.iter().copied()) {

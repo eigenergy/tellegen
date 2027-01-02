@@ -283,6 +283,42 @@ fn found(found: bool, kind: &str, name: &str) -> Result<(), String> {
     }
 }
 
+/// The elements PowerIO made from the impedance of an OpenDSS source: lines
+/// it names `_pio_vsource_*`, leaving the bus of an ideal source.
+pub(super) fn source_impedances(session: &McPfSession) -> Vec<usize> {
+    let network = &session.prepared;
+    let buses: Vec<&str> = network
+        .source_terminals
+        .iter()
+        .map(|s| network.index.terminal_ids()[s.index].0.as_str())
+        .collect();
+    let elements = network.elements.iter().enumerate();
+    elements
+        .filter(|(_, e)| {
+            e.kind == "line"
+                && e.name.to_ascii_lowercase().starts_with("_pio_vsource_")
+                && e.terminals
+                    .first()
+                    .is_some_and(|&i| buses.contains(&network.index.terminal_ids()[i].0.as_str()))
+        })
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// Power absorbed by these elements, VA.
+pub(super) fn absorbed_power(session: &McPfSession, elements: &[usize]) -> Complex64 {
+    let voltage = &session.state.voltage;
+    let mut total = Complex64::default();
+    for &k in elements {
+        let element = &session.prepared.elements[k];
+        let ports: Vec<_> = element.terminals.iter().map(|&i| voltage[i]).collect();
+        for (row, v) in ports.iter().enumerate() {
+            total += v * element_port_current(element, row, &ports).conj();
+        }
+    }
+    total
+}
+
 /// Power absorbed by all loads, VA.
 pub(super) fn load_power(session: &McPfSession) -> Result<Complex64, String> {
     let voltage = &session.state.voltage;
@@ -333,13 +369,15 @@ pub struct McSimulationTotals {
     pub duration_s: f64,
     /// Steps that converged only with lower damping.
     pub retried_steps: u64,
-    /// Energy the sources delivered to the network. An OpenDSS source is an
-    /// ideal voltage behind an impedance, whose losses this includes.
+    /// Energy the sources delivered to the feeder, after the loss in their
+    /// own impedance.
     pub source_energy_wh: McComplex,
     pub load_energy_wh: McComplex,
-    /// Energy into lines, transformers, capacitors and shunts, and into the
-    /// impedance of an OpenDSS source.
+    /// Energy into lines, transformers, capacitors and shunts.
     pub loss_energy_wh: McComplex,
+    /// Energy lost in the impedance of OpenDSS sources, in neither figure
+    /// above.
+    pub source_impedance_loss_wh: McComplex,
     pub peak_source_power: Option<McPowerExtreme>,
     /// Lowest and highest voltage across a load branch, per unit of the
     /// load's nominal voltage.
@@ -360,17 +398,18 @@ impl McSimulationTotals {
         self.duration_s += seconds;
         self.retried_steps += u64::from(step.status != McStepStatus::Converged);
         for (energy, power) in [
-            (
-                &mut self.source_energy_wh,
-                summary.source_power_into_network,
-            ),
+            (&mut self.source_energy_wh, step.source_power),
             (&mut self.load_energy_wh, step.load_power),
-            (&mut self.loss_energy_wh, summary.passive_loss),
+            (&mut self.loss_energy_wh, step.loss_power),
+            (
+                &mut self.source_impedance_loss_wh,
+                step.source_impedance_loss,
+            ),
         ] {
             energy.re += power.re * hours;
             energy.im += power.im * hours;
         }
-        let p_w = summary.source_power_into_network.re;
+        let p_w = step.source_power.re;
         if self.peak_source_power.is_none_or(|peak| p_w > peak.p_w) {
             self.peak_source_power = Some(McPowerExtreme {
                 p_w,
