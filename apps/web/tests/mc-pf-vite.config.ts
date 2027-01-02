@@ -13,6 +13,10 @@ export default defineConfig({
 	publicDir: fileURLToPath(new URL('./fixtures/mc-pf-browser/public/', import.meta.url)),
 	resolve: {
 		alias: {
+			// Before the package root, which would match it too.
+			'@tellegen/engine/simulation': fileURLToPath(
+				new URL('../../../packages/engine/src/simulation.ts', import.meta.url)
+			),
 			'@tellegen/engine': fileURLToPath(
 				new URL('../../../packages/engine/src/index.ts', import.meta.url)
 			)
